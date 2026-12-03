@@ -45,3 +45,7 @@ Any release enabling item call-ins must pass [Magnum logistics](LOGISTICS.md) ac
 ## Personnel progression and engagement gates
 
 See [engagement specification](ENGAGEMENT.md). Validate event-derived metrics and achievement deduplication, cosmetic-only progression, optional voting and forecasts, private analytics with missing-data semantics, sanitized summary and marker fallback, and quiet native presentation. Do not implement default scripted crew reactions or increase the deck population cap. Later optional modules require their own scoped qualification and must not block the core integration release.
+
+## Implementation blueprint and initial portable fixtures (0.8)
+
+See [implementation blueprint](IMPLEMENTATION.md) for W00–W18 dependencies and native discovery contracts. The initial portable code models roster/crew planning, mission result idempotency, and quantity-lot conservation; fixture harness exercises these independent rules. This does not qualify actual native actor allocation, inventory transfers, secure storage, crash persistence, or any provider integration. CI evidence must be read back for the exact commit. Native discovery script inventories files only; inspect actual runtime signatures before any native patches. No phase marked complete merely because source is committed.

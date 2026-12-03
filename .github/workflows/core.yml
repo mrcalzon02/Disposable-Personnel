@@ -1,0 +1,24 @@
+name: Portable core
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/Core/**'
+      - 'tests/Core.Tests/**'
+      - '.github/workflows/core.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build portable fixture harness
+        run: dotnet build tests/Core.Tests/Core.Tests.csproj --configuration Release
+      - name: Execute fixture groups
+        run: dotnet run --project tests/Core.Tests/Core.Tests.csproj --configuration Release --no-build
