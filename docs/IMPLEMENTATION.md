@@ -146,3 +146,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.17: automatic participation policy
 
 [Participation](PARTICIPATION.md) updates W04/W05/W06/W12: default automatic eligible chatter admission, explicit free crew-only and retirement, private pre-registration restrictions, pending selection protection, and independently configurable enemy namesake eligibility. Native naming pools and live provider authorization remain unimplemented.
+
+### Installed Options ABI correction
+
+The private Steam-runner metadata inspection (`Dens-Mortis` run 47164482497) found `MGSC.GameSettingsScreen : UnityEngine.MonoBehaviour` with private instance `void OnEnable()` and no `Show(Action)` or `IsViewActive` property in that type. The adapter selects the earlier exact Show/property ABI when present, otherwise the verified parameterless private OnEnable ABI, with a cached visibility predicate. Unknown ABIs remain disabled. Preserve the shared MCM fallback and offline panel. Native compilation and headed open/close/input proof remain distinct.

@@ -112,3 +112,5 @@ Build against the authorized installation intended for the test. The ZIP contain
 ### Native HR roster browser (v0.21)
 
 **Personnel registry** reads an existing SQLite database on a worker. It uses the import worker's committed snapshots during import and displays eight reusable rows with name search, eligibility, paging and Refresh. Refresh reads the latest committed records from storage. The reader checks the database type and profile before loading rows. A missing database opens as an empty roster without creating files. The MCM entry uses the same browser and import controls as Options. Headed interaction checks remain part of the [native smoke test](docs/ACCEPTANCE.md#native-offline-import-smoke-test).
+
+The native Options adapter selects the earlier reference's Show(Action)/IsViewActive interface or the installed Steam runner's metadata-verified private OnEnable() signature. The game-load and headed UI acceptance remain separate from compilation. The metadata-only probe in tools/NativeOptionsProbe does not execute game assemblies.
