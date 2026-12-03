@@ -32,6 +32,12 @@ namespace DisposablePersonnel.Mod
             }
         }
 
+        [Hook(ModHookType.MainMenuStarted)]
+        public static void MainMenuStarted(IModContext context)
+        {
+            McmFallback.Initialize(AttachOfflinePanel);
+        }
+
         private static void InstallOptionsHook()
         {
             // Quasimorph opens the same Settings view through its Show method.
@@ -51,11 +57,14 @@ namespace DisposablePersonnel.Mod
         }
 
         private static void AfterOptionsShow(GameSettingsScreen __instance)
+            => AttachOfflinePanel(__instance, () => __instance.IsViewActive);
+
+        private static void AttachOfflinePanel(MonoBehaviour host, Func<bool> isVisible)
         {
             OfflinePersonnelOptions options = null;
             try
             {
-                if (__instance == null || __instance.GetComponent<OfflinePersonnelOptions>() != null) return;
+                if (host == null || host.GetComponent<OfflinePersonnelOptions>() != null) return;
                 if (offlineImport == null)
                 {
                     string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
@@ -72,9 +81,9 @@ namespace DisposablePersonnel.Mod
                     Application.quitting += StopImport;
                 }
 
-                options = __instance.gameObject.AddComponent<OfflinePersonnelOptions>();
-                options.Initialize(__instance, offlineImport, new RosterBrowser(databaseFiles, roleCatalog, () => offlineImport.ReadIndex));
-                Debug.Log("[Disposable Personnel] Offline import available in Options.");
+                options = host.gameObject.AddComponent<OfflinePersonnelOptions>();
+                options.Initialize(offlineImport, new RosterBrowser(databaseFiles, roleCatalog, () => offlineImport.ReadIndex), isVisible);
+                Debug.Log("[Disposable Personnel] Offline personnel panel attached.");
             }
             catch (Exception)
             {

@@ -2,7 +2,6 @@ using System;
 using System.Globalization;
 using DisposablePersonnel.Presentation;
 using DisposablePersonnel.Persistence;
-using MGSC;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -16,7 +15,7 @@ namespace DisposablePersonnel.Mod
         private static readonly Color ProgressColor = new Color32(151, 196, 147, 255);
         private const string SourceLabel = "Local app data / DisposablePersonnel / offline-names.txt";
 
-        private GameSettingsScreen settings;
+        private Func<bool> isVisible;
         private OfflineImportPanel import;
         private RectTransform root, panel, fill, hrPanel;
         private RosterBrowser browser;
@@ -31,9 +30,9 @@ namespace DisposablePersonnel.Mod
         private OfflineImportView drawn;
         private Font font;
 
-        internal void Initialize(GameSettingsScreen screen, OfflineImportPanel owner, RosterBrowser rosterBrowser)
+        internal void Initialize(OfflineImportPanel owner, RosterBrowser rosterBrowser, Func<bool> isVisible)
         {
-            settings = screen;
+            this.isVisible = isVisible ?? throw new ArgumentNullException(nameof(isVisible));
             import = owner;
             browser = rosterBrowser ?? throw new ArgumentNullException(nameof(rosterBrowser));
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -172,7 +171,7 @@ namespace DisposablePersonnel.Mod
         {
             if (root == null) return;
             browser.Tick();
-            bool visible = settings.IsViewActive;
+            bool visible = isVisible();
             if (visible != root.gameObject.activeSelf) root.gameObject.SetActive(visible);
             if (!visible)
             {

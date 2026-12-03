@@ -1281,7 +1281,8 @@ internal static class Program
             TwitchAccountTests.Run, TwitchConnectionTests.Run, TwitchVaultTests.Run, TwitchServiceTests.Run, PersonnelMigrationTests.Run, IndependentDatabaseTests.CampaignIsolation,
             IndependentDatabaseTests.CareerReplay, OperationsDatabaseTests.Run, InterventionStorageTests.Run,
             ImportControlsTests.Run, OfflineImportPanelTests.ProcessingPanelLargeRosters,
-            OfflineImportPanelTests.ProcessingPanelFileFailure, RosterBrowserTests.Run };
+            OfflineImportPanelTests.ProcessingPanelFileFailure, RosterBrowserTests.Run,
+            RosterBrowserTests.LiveSnapshotDuringImport, ReadOnlyPersonnelTests.Run };
         int failed = 0;
         foreach (var test in cases)
         {

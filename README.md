@@ -101,7 +101,7 @@ Twitch recruitment and offline imports share the broadcaster/profile roster acro
 
 The offline import panel reads progress from committed SQLite batches. It offers pause, resume and cancel, and retains committed records when an import is canceled or retried. See the [processing contract](docs/PERFORMANCE.md#offline-import-panel).
 
-The first Quasimorph adapter adds **Disposable Personnel** to the game settings view. The test package reads `DisposablePersonnel/offline-names.txt` under the OS user's local application data directory and imports into the local offline profile. Copy [the example file](config/offline-names.example.txt) there for a synthetic smoke test.
+Open **Disposable Personnel** in Quasimorph Options or via its button in the Mod Configuration Menu. Both entry points share the local offline profile and the active import. The test package reads `DisposablePersonnel/offline-names.txt` under the OS user's local application data directory. Copy [the example file](config/offline-names.example.txt) there for a synthetic smoke test.
 
 ```sh
 python tools/build_native_test_package.py --managed "/path/to/Quasimorph_Data/Managed" --output "artifacts/DisposablePersonnel-native-test.zip"
@@ -111,4 +111,4 @@ Build against the authorized installation intended for the test. The ZIP contain
 
 ### Native HR roster browser (v0.21)
 
-Options > Disposable Personnel > Personnel registry opens a bounded read-only roster browser for the local offline profile. It reads an existing SQLite database on a worker without reimporting, uses an immutable committed snapshot during import, and displays eight reusable rows with name search, eligibility filter, paging, refresh and counts. The reader rejects foreign scope and does not create missing databases. Portable fixtures exercise the browser and read-only connection. Native UI compilation/interactive headed validation still require the installed game; this is not the final HR terminal or Twitch account selector.
+**Personnel registry** reads an existing SQLite database on a worker. It uses the import worker's committed snapshots during import and displays eight reusable rows with name search, eligibility, paging and Refresh. Refresh reads the latest committed records from storage. The reader checks the database type and profile before loading rows. A missing database opens as an empty roster without creating files. The MCM entry uses the same browser and import controls as Options. Headed interaction checks remain part of the [native smoke test](docs/ACCEPTANCE.md#native-offline-import-smoke-test).

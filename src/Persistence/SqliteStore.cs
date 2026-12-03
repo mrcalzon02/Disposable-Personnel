@@ -40,7 +40,9 @@ namespace DisposablePersonnel.Persistence
         private bool faulted;
         private readonly bool readOnly;
 
-        public SqliteStore(string path, bool readOnly = false)
+        public SqliteStore(string path) : this(path, false) { }
+
+        public SqliteStore(string path, bool readOnly)
         {
             if (string.IsNullOrWhiteSpace(path) || path.IndexOf('\0') >= 0)
                 throw new ArgumentException("Database path required.", nameof(path));

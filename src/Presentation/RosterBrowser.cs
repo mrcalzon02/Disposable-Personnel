@@ -23,6 +23,7 @@ namespace DisposablePersonnel.Presentation
     public sealed class RosterBrowser : IDisposable
     {
         public const int PageSize = 8;
+        private static readonly RosterBrowserView LoadingView = new RosterBrowserView(RosterBrowserPhase.Loading);
         private readonly PersonnelDatabaseFiles files;
         private readonly ServiceRoleCatalog roles;
         private readonly Func<PersonnelReadIndex> importIndex;
@@ -52,6 +53,7 @@ namespace DisposablePersonnel.Presentation
             open=true; generation++;
             query=new HrQueryWorker(files.ChannelId,files.ProfileId);
             index=null; observedImport=importIndex?.Invoke(); offset=0;
+            View=LoadingView;
             Refresh();
         }
 
@@ -68,7 +70,7 @@ namespace DisposablePersonnel.Presentation
         {
             refreshRequested=false;
             loadGeneration=generation;loadIndex=index;
-            View=new RosterBrowserView(RosterBrowserPhase.Loading);
+            View=LoadingView;
             loading=Task.Run(()=>PersonnelRosterReader.Read(files,roles));
         }
 

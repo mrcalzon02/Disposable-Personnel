@@ -64,19 +64,38 @@ namespace DisposablePersonnel.Persistence
             }
         }
 
+        internal static long ReadCommittedRoster(SqliteStore store, string channelId,
+            Dictionary<string,PersonnelEntry> rows, Dictionary<string,long> revisions,
+            Dictionary<string,ParticipationMode> restrictions)
+        {
+            if (RegistryTableCount(store) != 4) throw new InvalidDataException("Personnel registry schema is incomplete.");
+            long committedRevision = ReadRegistryRevision(store);
+            LoadRoster(store, channelId, rows, revisions, restrictions);
+            return committedRevision;
+        }
+
+        private static long RegistryTableCount(SqliteStore store) => (long)store.Scalar(@"SELECT COUNT(*) FROM sqlite_master
+            WHERE type='table' AND name IN ('dp_registry','dp_personnel','dp_restrictions','dp_preference_receipts')");
+
+        private static long ReadRegistryRevision(SqliteStore store)
+        {
+            var stored = store.Scalar(@"SELECT revision FROM dp_registry WHERE singleton=1 AND schema_version=1
+                AND (SELECT COUNT(*) FROM dp_registry)=1");
+            if (!(stored is long committedRevision) || committedRevision < 0)
+                throw new InvalidDataException("Unsupported or incomplete personnel registry.");
+            return committedRevision;
+        }
+
         private void InitializeDatabase(string legacyPath)
         {
-            long tableCount = (long)database.Scalar(@"SELECT COUNT(*) FROM sqlite_master WHERE type='table'
-                AND name IN ('dp_registry','dp_personnel','dp_restrictions','dp_preference_receipts')");
+            long tableCount = RegistryTableCount(database);
             if (tableCount == 0)
             {
                 CreateRegistryTables();
                 database.Execute("INSERT INTO dp_registry VALUES(1,1,0,0,0)");
             }
             else if (tableCount != 4) throw new InvalidDataException("Personnel registry schema is incomplete.");
-            var stored = database.Scalar("SELECT revision FROM dp_registry WHERE singleton=1 AND schema_version=1");
-            if (stored == null) throw new InvalidDataException("Unsupported or incomplete personnel registry.");
-            revision = (long)stored;
+            revision = ReadRegistryRevision(database);
             RecoveredTailBytes = (long)database.Scalar("SELECT recovered_legacy_tail FROM dp_registry WHERE singleton=1");
             if (legacyPath != null &&
                 (long)database.Scalar("SELECT imported_legacy FROM dp_registry WHERE singleton=1") == 0 &&
@@ -86,26 +105,9 @@ namespace DisposablePersonnel.Persistence
                     revision,RecoveredTailBytes);
                 return;
             }
-            LoadPages(@"SELECT viewer_id,alias,role_id,source,eligible,tactical,preference_revision
-                FROM dp_personnel WHERE viewer_id>? ORDER BY viewer_id LIMIT 256", row =>
-            {
-                string id = row.GetString(0);
-                var person = new PersonnelEntry(ChannelId,id,row.GetString(1),row.GetInt64(4)!=0,row.GetString(2),
-                    (PersonnelSource)checked((int)row.GetInt64(3)),row.GetInt64(5)!=0);
-                rows.Add(id,person);
-                long version = row.GetInt64(6);
-                if (version!=1) preferenceRevisions.Add(id,version);
-            });
-            LoadPages(@"SELECT viewer_id,mode,preference_revision FROM dp_restrictions
-                WHERE viewer_id>? ORDER BY viewer_id LIMIT 256", row =>
-            {
-                string id = row.GetString(0);
-                if (rows.ContainsKey(id)) throw new InvalidDataException("Conflicting personnel restriction.");
-                unregisteredRestrictions.Add(id,(ParticipationMode)checked((int)row.GetInt64(1)));
-                preferenceRevisions.Add(id,row.GetInt64(2));
-            });
-            LoadPages(@"SELECT operation_id,viewer_id,expected_revision,action,role_id,provider,provider_receipt_id,
-                quoted_credits,verified_credits FROM dp_preference_receipts WHERE operation_id>? ORDER BY operation_id LIMIT 256", row =>
+            LoadRoster(database, ChannelId, rows, preferenceRevisions, unregisteredRestrictions);
+            LoadPages(database, "dp_preference_receipts", "operation_id",
+                @"operation_id,viewer_id,expected_revision,action,role_id,provider,provider_receipt_id,quoted_credits,verified_credits", row =>
             {
                 var command = new PreferenceCommand(ChannelId,ProfileId,row.GetString(1),row.GetString(0),row.GetInt64(2),
                     (PreferenceAction)checked((int)row.GetInt64(3)),row.IsNull(4)?null:row.GetString(4),
@@ -114,6 +116,40 @@ namespace DisposablePersonnel.Persistence
                 if (!ValidPreference(command)) throw new InvalidDataException("Invalid stored preference receipt.");
                 preferenceReceipts.Add(command.OperationId,command);
                 if (command.Action==PreferenceAction.VerifiedTransfer) transferReceipts.Add(TransferKey(command),command);
+            });
+        }
+
+        private static void LoadRoster(SqliteStore store, string channelId, Dictionary<string,PersonnelEntry> rows,
+            Dictionary<string,long> revisions, Dictionary<string,ParticipationMode> restrictions)
+        {
+            LoadPages(store, "dp_personnel", "viewer_id", "viewer_id,alias,role_id,source,eligible,tactical,preference_revision", row =>
+            {
+                string id = row.GetString(0);
+                string alias = row.GetString(1);
+                string role = row.GetString(2);
+                long source = row.GetInt64(3);
+                long eligible = row.GetInt64(4);
+                long tactical = row.GetInt64(5);
+                long version = row.GetInt64(6);
+                if (!ValidField(id,128) || !ValidField(alias,OfflineNames.MaximumAliasLength) || !ValidField(role,128) ||
+                    source < 0 || source > 1 || eligible < 0 || eligible > 1 || tactical < 0 || tactical > 1 ||
+                    version < 1 || id.StartsWith(OfflineNames.IdPrefix, StringComparison.OrdinalIgnoreCase) !=
+                    (source == (int)PersonnelSource.Offline))
+                    throw new InvalidDataException("Invalid stored personnel entry.");
+                rows.Add(id,new PersonnelEntry(channelId,id,alias,eligible!=0,role,(PersonnelSource)source,tactical!=0));
+                if (version!=1) revisions.Add(id,version);
+            });
+            LoadPages(store, "dp_restrictions", "viewer_id", "viewer_id,mode,preference_revision", row =>
+            {
+                string id = row.GetString(0);
+                long mode = row.GetInt64(1);
+                long version = row.GetInt64(2);
+                if (rows.ContainsKey(id)) throw new InvalidDataException("Conflicting personnel restriction.");
+                if (!ValidField(id,128) || id.StartsWith(OfflineNames.IdPrefix, StringComparison.OrdinalIgnoreCase) ||
+                    (mode != (int)ParticipationMode.CrewOnly && mode != (int)ParticipationMode.Retired) || version < 1)
+                    throw new InvalidDataException("Invalid stored personnel restriction.");
+                restrictions.Add(id,(ParticipationMode)mode);
+                revisions.Add(id,version);
             });
         }
 
@@ -138,17 +174,23 @@ namespace DisposablePersonnel.Persistence
                 UNIQUE(provider,provider_receipt_id)) WITHOUT ROWID");
         }
 
-        private void LoadPages(string sql,Action<SqliteRow> accept)
+        private static void LoadPages(SqliteStore store, string table, string key, string columns, Action<SqliteRow> accept)
         {
-            string after = "";
+            const int pageSize = 256;
+            string select = "SELECT " + columns + " FROM " + table;
+            string pageSuffix = " ORDER BY " + key + " LIMIT ?";
+            string firstPage = select + pageSuffix;
+            string nextPage = select + " WHERE " + key + ">?" + pageSuffix;
+            string ReadRow(SqliteRow row)
+            {
+                accept(row);
+                return row.GetString(0);
+            }
+            string after = null;
             while (true)
             {
-                List<string> page = database.Query(sql, row =>
-                {
-                    accept(row);
-                    return row.GetString(0);
-                }, after);
-                if (page.Count < 256) return;
+                var page = after == null ? store.Query(firstPage, ReadRow, pageSize) : store.Query(nextPage, ReadRow, after, pageSize);
+                if (page.Count < pageSize) return;
                 after = page[page.Count-1];
             }
         }

@@ -89,7 +89,7 @@ namespace DisposablePersonnel.Persistence
         }
     }
 
-    // Immutable committed snapshot, built on the journal owner worker.
+    // Immutable committed snapshot, built on a persistence worker.
     // Sorted name/ID order; direct ID lookup and per-source/branch/role indexes.
     // Substring search scans only the smallest applicable candidate index, once
     // per criteria/snapshot. Paging reuses that match set, not a new roster scan.
