@@ -75,7 +75,7 @@ namespace DisposablePersonnel.Providers
         {
             using(var stream=new MemoryStream())
             {
-                new DataContractJsonSerializer(typeof(T)).WriteObject(stream);
+                new DataContractJsonSerializer(typeof(T)).WriteObject(stream,value);
                 return stream.ToArray();
             }
         }
