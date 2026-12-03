@@ -14,6 +14,8 @@ namespace DisposablePersonnel.Mod
     {
         private const string OwnerId = "mrcalzon02.disposablepersonnel";
         private static OfflineImportPanel offlineImport;
+        private static PersonnelDatabaseFiles databaseFiles;
+        private static ServiceRoleCatalog roleCatalog;
         private static bool hookInstalled;
 
         [Hook(ModHookType.AfterBootstrap)]
@@ -64,12 +66,14 @@ namespace DisposablePersonnel.Mod
                         new ServiceRole(ServiceRole.CrewId, "Crew", ServiceBranch.Crew, true, true, false)
                     });
                     string source = Path.Combine(appData, "DisposablePersonnel", "offline-names.txt");
+                    databaseFiles = files;
+                    roleCatalog = roles;
                     offlineImport = new OfflineImportPanel(files, roles, source);
                     Application.quitting += StopImport;
                 }
 
                 options = __instance.gameObject.AddComponent<OfflinePersonnelOptions>();
-                options.Initialize(__instance, offlineImport);
+                options.Initialize(__instance, offlineImport, new RosterBrowser(databaseFiles, roleCatalog, () => offlineImport.ReadIndex));
                 Debug.Log("[Disposable Personnel] Offline import available in Options.");
             }
             catch (Exception)

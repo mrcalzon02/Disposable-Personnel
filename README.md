@@ -108,3 +108,7 @@ python tools/build_native_test_package.py --managed "/path/to/Quasimorph_Data/Ma
 ```
 
 Build against the authorized installation intended for the test. The ZIP contains the mod manifest and the four mod-owned assemblies. The manifest declares MCM as a dependency. Testing still needs to verify startup and input in the main and pause options, including reopening during a 10,000-name import. See the [runtime probe](docs/IMPLEMENTATION.md#4-runtime-discovery-contract) and [acceptance gates](docs/ACCEPTANCE.md#required-edge-cases).
+
+### Native HR roster browser (v0.21)
+
+Options > Disposable Personnel > Personnel registry opens a bounded read-only roster browser for the local offline profile. It reads an existing SQLite database on a worker without reimporting, uses an immutable committed snapshot during import, and displays eight reusable rows with name search, eligibility filter, paging, refresh and counts. The reader rejects foreign scope and does not create missing databases. Portable fixtures exercise the browser and read-only connection. Native UI compilation/interactive headed validation still require the installed game; this is not the final HR terminal or Twitch account selector.

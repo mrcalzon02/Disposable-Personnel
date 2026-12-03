@@ -38,18 +38,21 @@ namespace DisposablePersonnel.Persistence
         private IntPtr db;
         private int transactionDepth, activeStatements;
         private bool faulted;
+        private readonly bool readOnly;
 
-        public SqliteStore(string path)
+        public SqliteStore(string path, bool readOnly = false)
         {
             if (string.IsNullOrWhiteSpace(path) || path.IndexOf('\0') >= 0)
                 throw new ArgumentException("Database path required.", nameof(path));
             string filename = path == ":memory:" ? path : Path.GetFullPath(path);
-            if (filename != ":memory:") Directory.CreateDirectory(Path.GetDirectoryName(filename));
+            this.readOnly = readOnly;
+            if (readOnly && filename == ":memory:") throw new ArgumentException("Read-only database requires an existing file.", nameof(path));
+            if (!readOnly && filename != ":memory:") Directory.CreateDirectory(Path.GetDirectoryName(filename));
             api = SystemSqlite.Instance.Value;
             try
             {
-                const int openReadWrite = 2, openCreate = 4, openFullMutex = 0x10000;
-                Check(api.Open(Utf8.GetBytes(filename + "\0"), out db, openReadWrite | openCreate | openFullMutex, IntPtr.Zero));
+                const int openReadOnly = 1, openReadWrite = 2, openCreate = 4, openFullMutex = 0x10000;
+                Check(api.Open(Utf8.GetBytes(filename + "\0"), out db, (readOnly ? openReadOnly : openReadWrite | openCreate) | openFullMutex, IntPtr.Zero));
                 Check(api.BusyTimeout(db, 5000));
                 Execute("PRAGMA foreign_keys=ON");
                 if (!Equals(Scalar("PRAGMA foreign_keys"), 1L))
@@ -71,6 +74,7 @@ namespace DisposablePersonnel.Persistence
                 long markerCount = (long)Scalar("SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name='dp_database'");
                 if (markerCount == 0)
                 {
+                    if (readOnly) throw new InvalidDataException("Missing database identity.");
                     if ((long)Scalar("SELECT count(*) FROM main.sqlite_master") != 0)
                         throw new InvalidDataException("Unrecognized database schema.");
                     Execute("CREATE TABLE dp_database (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, " +
@@ -147,7 +151,7 @@ namespace DisposablePersonnel.Persistence
             {
                 bool outer = transactionDepth == 0;
                 string savepoint = "dp_save_" + transactionDepth.ToString(CultureInfo.InvariantCulture);
-                Execute(outer ? "BEGIN IMMEDIATE" : "SAVEPOINT " + savepoint);
+                Execute(outer ? (readOnly ? "BEGIN" : "BEGIN IMMEDIATE") : "SAVEPOINT " + savepoint);
                 transactionDepth++;
                 try
                 {

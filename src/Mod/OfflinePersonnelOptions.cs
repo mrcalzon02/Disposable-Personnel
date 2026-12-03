@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using DisposablePersonnel.Presentation;
+using DisposablePersonnel.Persistence;
 using MGSC;
 using UnityEngine;
 using UnityEngine.Events;
@@ -17,16 +18,24 @@ namespace DisposablePersonnel.Mod
 
         private GameSettingsScreen settings;
         private OfflineImportPanel import;
-        private RectTransform root, panel, fill;
+        private RectTransform root, panel, fill, hrPanel;
+        private RosterBrowser browser;
+        private Text hrStatus, hrFilterLabel;
+        private Text[] hrRows;
+        private Button hrPrevious, hrNext;
+        private InputField hrSearch;
+        private HrEligibilityFilter hrFilter = HrEligibilityFilter.All;
+        private RosterBrowserView hrDrawn;
         private Text status, count, totals, pauseLabel;
         private Button start, pause, cancel;
         private OfflineImportView drawn;
         private Font font;
 
-        internal void Initialize(GameSettingsScreen screen, OfflineImportPanel owner)
+        internal void Initialize(GameSettingsScreen screen, OfflineImportPanel owner, RosterBrowser rosterBrowser)
         {
             settings = screen;
             import = owner;
+            browser = rosterBrowser ?? throw new ArgumentNullException(nameof(rosterBrowser));
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (font == null) throw new InvalidOperationException();
 
@@ -58,12 +67,90 @@ namespace DisposablePersonnel.Mod
             var fillGraphic = fill.gameObject.AddComponent<Image>();
             fillGraphic.color = ProgressColor;
             fillGraphic.raycastTarget = false;
-            totals = AddLabel(Row(panel, "Import outcomes", 12, -141, 410, 20), "", 14, TextAnchor.MiddleLeft);
+            totals = AddLabel(Row(panel, "Import outcomes", 12, -137, 410, 19), "", 14, TextAnchor.MiddleLeft);
 
-            start = AddButton(Row(panel, "Import", 12, -182, 125, 32), "Import", StartImport, out _);
-            pause = AddButton(Row(panel, "Pause or resume", 145, -182, 132, 32), "Pause", TogglePause, out pauseLabel);
-            cancel = AddButton(Row(panel, "Cancel", 285, -182, 137, 32), "Cancel", import.Cancel, out _);
+            start = AddButton(Row(panel, "Import", 12, -188, 125, 30), "Import", StartImport, out _);
+            pause = AddButton(Row(panel, "Pause or resume", 145, -188, 132, 30), "Pause", TogglePause, out pauseLabel);
+            cancel = AddButton(Row(panel, "Cancel", 285, -188, 137, 30), "Cancel", import.Cancel, out _);
+            AddButton(Row(panel, "Personnel registry", 12, -160, 410, 22), "Personnel registry", OpenRoster, out _);
+            BuildRoster();
             panel.gameObject.SetActive(false);
+        }
+
+        private void BuildRoster()
+        {
+            hrPanel = Corner(root, "Human Resources", -20, -62, 530, 404);
+            hrPanel.gameObject.AddComponent<Image>().color = BackgroundColor;
+            AddLabel(Row(hrPanel,"HR title",12,-10,380,24),"Human Resources — offline roster",18,TextAnchor.MiddleLeft);
+            AddButton(Row(hrPanel,"Back",408,-10,110,28),"Back",CloseRoster,out _);
+            var search = Row(hrPanel,"Search",12,-45,330,30);
+            var graphic=search.gameObject.AddComponent<Image>(); graphic.color=TrackColor;
+            hrSearch=search.gameObject.AddComponent<InputField>();
+            hrSearch.targetGraphic=graphic;hrSearch.characterLimit=64;
+            var textRect=AddRect(search,"Text");
+            textRect.anchorMin=Vector2.zero;textRect.anchorMax=Vector2.one;
+            textRect.offsetMin=new Vector2(8,2);textRect.offsetMax=new Vector2(-8,-2);
+            var inputText=AddLabel(textRect,"",15,TextAnchor.MiddleLeft);
+            inputText.supportRichText=false;hrSearch.textComponent=inputText;
+            hrSearch.onEndEdit.AddListener(_=>ApplyRosterFilter());
+            AddButton(Row(hrPanel,"Search submit",350,-45,168,30),"Search",ApplyRosterFilter,out _);
+            AddButton(Row(hrPanel,"Eligibility",12,-82,250,28),"All personnel",CycleEligibility,out hrFilterLabel);
+            AddButton(Row(hrPanel,"Refresh roster",270,-82,248,28),"Refresh",()=>browser.Refresh(),out _);
+            hrStatus=AddLabel(Row(hrPanel,"HR status",12,-119,506,23),"",14,TextAnchor.MiddleLeft);
+            hrRows=new Text[RosterBrowser.PageSize];
+            for(int i=0;i<hrRows.Length;i++)
+            {
+                hrRows[i]=AddLabel(Row(hrPanel,"Personnel row "+i,12,-148-i*26,506,23),"",15,TextAnchor.MiddleLeft);
+                hrRows[i].supportRichText=false;
+                hrRows[i].horizontalOverflow=HorizontalWrapMode.Wrap;
+                hrRows[i].verticalOverflow=VerticalWrapMode.Truncate;
+            }
+            hrPrevious=AddButton(Row(hrPanel,"Previous",12,-365,245,30),"Previous",()=>browser.Previous(),out _);
+            hrNext=AddButton(Row(hrPanel,"Next",265,-365,253,30),"Next",()=>browser.Next(),out _);
+            hrPanel.gameObject.SetActive(false);
+        }
+
+        private void OpenRoster()
+        {
+            panel.gameObject.SetActive(false);hrPanel.gameObject.SetActive(true);
+            browser.Open();hrDrawn=null;RefreshRoster();
+        }
+
+        private void CloseRoster()
+        {
+            browser.Close();hrPanel.gameObject.SetActive(false);panel.gameObject.SetActive(true);Refresh();
+        }
+
+        private void ApplyRosterFilter() => browser.SetFilter(hrSearch.text,hrFilter);
+
+        private void CycleEligibility()
+        {
+            hrFilter=hrFilter==HrEligibilityFilter.All?HrEligibilityFilter.Eligible:
+                hrFilter==HrEligibilityFilter.Eligible?HrEligibilityFilter.Inactive:HrEligibilityFilter.All;
+            hrFilterLabel.text=hrFilter==HrEligibilityFilter.All?"All personnel":
+                hrFilter==HrEligibilityFilter.Eligible?"Eligible only":"Inactive only";
+            ApplyRosterFilter();
+        }
+
+        private void RefreshRoster()
+        {
+            var view=browser.View;
+            if(ReferenceEquals(view,hrDrawn))return;
+            hrDrawn=view;
+            hrPrevious.interactable=view.CanPrevious;hrNext.interactable=view.CanNext;
+            var page=view.Page;
+            hrStatus.text=view.Phase==RosterBrowserPhase.Loading?"Opening committed registry":
+                view.Phase==RosterBrowserPhase.Searching?"Searching personnel":
+                view.Phase==RosterBrowserPhase.Failed?"Unable to read personnel; use Refresh":
+                page==null?"":string.Format(CultureInfo.CurrentCulture,"{0:N0} matches / {1:N0} registered · {2:N0}–{3:N0}",
+                    page.TotalMatches,page.TotalRegistered,page.Rows.Count==0?0:page.Offset+1,page.Offset+page.Rows.Count);
+            for(int i=0;i<hrRows.Length;i++)
+            {
+                if(page==null||i>=page.Rows.Count){hrRows[i].text="";continue;}
+                var entry=page.Rows[i];
+                hrRows[i].text=entry.Person.Alias+"   ·   "+(entry.Branch?.ToString()??"Unavailable role")+
+                    "   ·   "+(entry.Person.Eligible?"Eligible":"Inactive");
+            }
         }
 
         private void StartImport() => import.TryStart();
@@ -76,6 +163,7 @@ namespace DisposablePersonnel.Mod
 
         private void Toggle()
         {
+            if (hrPanel.gameObject.activeSelf) { browser.Close(); hrPanel.gameObject.SetActive(false); return; }
             panel.gameObject.SetActive(!panel.gameObject.activeSelf);
             if (panel.gameObject.activeSelf) Refresh();
         }
@@ -83,24 +171,30 @@ namespace DisposablePersonnel.Mod
         private void Update()
         {
             if (root == null) return;
+            browser.Tick();
             bool visible = settings.IsViewActive;
             if (visible != root.gameObject.activeSelf) root.gameObject.SetActive(visible);
             if (!visible)
             {
                 if (panel.gameObject.activeSelf) panel.gameObject.SetActive(false);
+                if (hrPanel.gameObject.activeSelf) { browser.Close(); hrPanel.gameObject.SetActive(false); }
                 return;
             }
             if (panel.gameObject.activeSelf) Refresh();
+            if (hrPanel.gameObject.activeSelf) RefreshRoster();
         }
 
         private void OnDisable()
         {
             if (root != null) root.gameObject.SetActive(false);
             if (panel != null) panel.gameObject.SetActive(false);
+            browser?.Close();
+            if (hrPanel != null) hrPanel.gameObject.SetActive(false);
         }
 
         private void OnDestroy()
         {
+            browser?.Dispose();
             if (root != null) Destroy(root.gameObject);
         }
 
