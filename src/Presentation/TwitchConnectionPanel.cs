@@ -1,0 +1,239 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using DisposablePersonnel.Core;
+using DisposablePersonnel.Providers;
+
+namespace DisposablePersonnel.Presentation
+{
+    public sealed class TwitchConnectionView
+    {
+        public string Status { get; }
+        public int? RegisteredPersonnel { get; }
+        public bool CanConnect { get; }
+        public bool CanSuspend { get; }
+        public bool CanDisconnect { get; }
+        public bool CanChangeRecruitment { get; }
+        public bool RecruitmentEnabled { get; }
+
+        internal TwitchConnectionView(string status, int? registered, bool connect, bool suspend,
+            bool disconnect, bool changeRecruitment, bool recruiting)
+        {
+            Status = status;
+            RegisteredPersonnel = registered;
+            CanConnect = connect;
+            CanSuspend = suspend;
+            CanDisconnect = disconnect;
+            CanChangeRecruitment = changeRecruitment;
+            RecruitmentEnabled = recruiting;
+        }
+
+        internal bool Matches(string status, int? registered, bool connect, bool suspend, bool disconnect,
+            bool changeRecruitment, bool recruiting) => Status == status && RegisteredPersonnel == registered &&
+            CanConnect == connect && CanSuspend == suspend && CanDisconnect == disconnect &&
+            CanChangeRecruitment == changeRecruitment && RecruitmentEnabled == recruiting;
+    }
+
+    // One instance per mod profile, called on the presentation thread. The
+    // service owns network and database work. Tick handles one private browser
+    // request from the service and never exposes its URI to the view.
+    public sealed class TwitchConnectionPanel
+    {
+        private static readonly ChatPermissions NoRecruitment = new ChatPermissions(false, false, true, false);
+        private static readonly ChatPermissions RecruitCrew = new ChatPermissions(true, false, true, false);
+        private readonly TwitchPersonnelService service;
+        private readonly Action<Uri> openPrivateBrowser;
+        private TwitchApi ownedApi;
+        private Task<TwitchConnectionPhase> running;
+        private Task<TwitchDisconnectResult> disconnecting;
+        private CancellationTokenSource runStop;
+        private Task stopping;
+        private BrowserRequest browserRequest;
+        private TwitchConnectionView view;
+        private int recruitment;
+        private bool browserOpened, closing;
+
+        private sealed class BrowserRequest
+        {
+            internal readonly Uri Uri;
+            internal readonly CancellationToken Cancellation;
+            internal readonly TaskCompletionSource<bool> Completion = new TaskCompletionSource<bool>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+
+            internal BrowserRequest(Uri uri, CancellationToken cancellation)
+            {
+                Uri = uri;
+                Cancellation = cancellation;
+            }
+        }
+
+        public TwitchConnectionPanel(Func<Func<TwitchChatMetadata, ChatPermissions>, TwitchPersonnelService> createService,
+            Action<Uri> openPrivateBrowser)
+        {
+            if (createService == null) return;
+            this.openPrivateBrowser = openPrivateBrowser ?? throw new ArgumentNullException(nameof(openPrivateBrowser));
+            service = createService(_ => Volatile.Read(ref recruitment) == 0 ? NoRecruitment : RecruitCrew)
+                ?? throw new InvalidOperationException("Twitch service unavailable.");
+        }
+
+        public static TwitchConnectionPanel ForProfile(string publicClientId, string profileId,
+            ServiceRoleCatalog roles, Action<Uri> openPrivateBrowser)
+        {
+            if (string.IsNullOrEmpty(publicClientId)) return new TwitchConnectionPanel(null, null);
+            var api = new TwitchApi(publicClientId);
+            try
+            {
+                return new TwitchConnectionPanel(policy => TwitchPersonnelService.ForProfile(api, profileId, roles,
+                    policy, _ => false), openPrivateBrowser) { ownedApi = api };
+            }
+            catch { api.Dispose(); throw; }
+        }
+
+        public TwitchConnectionView View
+        {
+            get
+            {
+                bool active = Active(running);
+                bool disconnectingNow = Active(disconnecting);
+                var phase = service?.Phase ?? TwitchConnectionPhase.Idle;
+                bool available = !closing && service != null;
+                bool suspending = active && runStop.IsCancellationRequested;
+                bool canConnect = available && !active && !disconnectingNow;
+                bool canSuspend = available && active && !suspending && !disconnectingNow;
+                bool canDisconnect = available && !disconnectingNow;
+                bool canChange = canSuspend && (phase == TwitchConnectionPhase.Connected ||
+                    phase == TwitchConnectionPhase.Reconnecting);
+                bool recruiting = canChange && Volatile.Read(ref recruitment) != 0;
+                int? registered = available ? service.Roster?.Count : null;
+                string status = Describe(phase, disconnectingNow, suspending);
+                if (view == null || !view.Matches(status, registered, canConnect, canSuspend, canDisconnect, canChange, recruiting))
+                    view = new TwitchConnectionView(status, registered, canConnect, canSuspend, canDisconnect, canChange, recruiting);
+                return view;
+            }
+        }
+
+        private static bool Active(Task task) => task != null && !task.IsCompleted;
+
+        private string Describe(TwitchConnectionPhase phase, bool disconnectingNow, bool suspending)
+        {
+            if (service == null) return "Twitch is unavailable in this build.";
+            if (closing) return "Twitch is stopped.";
+            if (disconnectingNow) return "Disconnecting Twitch…";
+            if (disconnecting != null)
+            {
+                if (disconnecting.Status != TaskStatus.RanToCompletion) return "Twitch disconnect could not be confirmed.";
+                var result = disconnecting.Result;
+                if (!result.LocalCredentialsCleared) return "Could not clear saved Twitch authorization.";
+                if (result.ProviderRevocation == TwitchRevocation.Unconfirmed)
+                    return "Local authorization cleared. Twitch revocation is unconfirmed.";
+                return "Twitch is disconnected.";
+            }
+            if (suspending) return "Suspending Twitch…";
+            switch (phase)
+            {
+                case TwitchConnectionPhase.Connecting: return browserOpened ? "Approve Twitch in your browser." : "Connecting to Twitch…";
+                case TwitchConnectionPhase.Connected: return service.SavedForRestart ? "Twitch connected." : "Twitch connected for this session.";
+                case TwitchConnectionPhase.Reconnecting: return "Reconnecting to Twitch…";
+                case TwitchConnectionPhase.AuthorizationRequired: return "Twitch authorization required.";
+                case TwitchConnectionPhase.Failed: return "Twitch connection failed.";
+                default: return "Twitch is offline.";
+            }
+        }
+
+        public bool TryConnect()
+        {
+            if (!View.CanConnect) return false;
+            disconnecting = null;
+            browserOpened = false;
+            runStop?.Dispose();
+            runStop = new CancellationTokenSource();
+            Volatile.Write(ref recruitment, 0);
+            running = service.RunAsync(RequestBrowser, runStop.Token);
+            return true;
+        }
+
+        public bool TrySuspend()
+        {
+            if (!View.CanSuspend) return false;
+            Volatile.Write(ref recruitment, 0);
+            runStop.Cancel();
+            return true;
+        }
+
+        public bool TryDisconnect()
+        {
+            if (!View.CanDisconnect) return false;
+            Volatile.Write(ref recruitment, 0);
+            runStop?.Cancel();
+            disconnecting = service.DisconnectAsync(CancellationToken.None);
+            return true;
+        }
+
+        public bool SetRecruitmentEnabled(bool enabled)
+        {
+            if (!View.CanChangeRecruitment) return false;
+            Volatile.Write(ref recruitment, enabled ? 1 : 0);
+            return true;
+        }
+
+        private async Task RequestBrowser(Uri uri, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var request = new BrowserRequest(uri, cancellation);
+            if (Interlocked.CompareExchange(ref browserRequest, request, null) != null)
+                throw new InvalidOperationException("An authorization request is pending.");
+            try
+            {
+                using (cancellation.Register(() => request.Completion.TrySetCanceled()))
+                    await request.Completion.Task.ConfigureAwait(false);
+            }
+            finally { Interlocked.CompareExchange(ref browserRequest, null, request); }
+        }
+
+        public void Tick()
+        {
+            // Consume any task failure without showing transport/OS exception details.
+            if (disconnecting?.IsFaulted == true) _ = disconnecting.Exception;
+            if (running?.IsFaulted == true) _ = running.Exception;
+            var request = Interlocked.Exchange(ref browserRequest, null);
+            if (request == null) return;
+            if (closing || request.Cancellation.IsCancellationRequested)
+            {
+                request.Completion.TrySetCanceled();
+                return;
+            }
+            try
+            {
+                openPrivateBrowser(request.Uri);
+                browserOpened = true;
+                request.Completion.TrySetResult(true);
+            }
+            catch (Exception)
+            {
+                request.Completion.TrySetException(new InvalidOperationException("The private browser could not be opened."));
+            }
+        }
+
+        // Quit suspends the provider and releases its HTTP client after any
+        // active run or requested revocation ends. The game callback need not wait.
+        public Task StopAsync()
+        {
+            if (stopping != null) return stopping;
+            closing = true;
+            Volatile.Write(ref recruitment, 0);
+            runStop?.Cancel();
+            return stopping = FinishAsync(disconnecting ?? (Task)running);
+        }
+
+        private async Task FinishAsync(Task pending)
+        {
+            try { if (pending != null) await pending.ConfigureAwait(false); }
+            catch (Exception) { }
+            finally
+            {
+                runStop?.Dispose();
+                ownedApi?.Dispose();
+            }
+        }
+    }
+}

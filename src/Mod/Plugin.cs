@@ -14,6 +14,7 @@ namespace DisposablePersonnel.Mod
     {
         private const string OwnerId = "mrcalzon02.disposablepersonnel";
         private static OfflineImportPanel offlineImport;
+        private static TwitchConnectionPanel twitch;
         private static PersonnelDatabaseFiles databaseFiles;
         private static ServiceRoleCatalog roleCatalog;
         private static bool hookInstalled;
@@ -96,11 +97,13 @@ namespace DisposablePersonnel.Mod
                     databaseFiles = files;
                     roleCatalog = roles;
                     offlineImport = new OfflineImportPanel(files, roles, source);
-                    Application.quitting += StopImport;
+                    twitch = CreateTwitchPanel(roles);
+                    Application.quitting += StopServices;
                 }
 
                 options = host.gameObject.AddComponent<OfflinePersonnelOptions>();
-                options.Initialize(offlineImport, new RosterBrowser(databaseFiles, roleCatalog, () => offlineImport.ReadIndex), isVisible);
+                options.Initialize(offlineImport, new RosterBrowser(databaseFiles, roleCatalog, () => offlineImport.ReadIndex),
+                    isVisible, twitch);
                 Debug.Log("[Disposable Personnel] Offline personnel panel attached.");
             }
             catch (Exception)
@@ -114,12 +117,50 @@ namespace DisposablePersonnel.Mod
             }
         }
 
-        private static void StopImport()
+        private static TwitchConnectionPanel CreateTwitchPanel(ServiceRoleCatalog roles)
         {
-            Application.quitting -= StopImport;
-            // The game's quit callback must not wait for a worker. The active
-            // transaction can finish normally, or SQLite rolls it back on reopen.
+            TwitchConnectionPanel panel = null;
+            GameObject root = null;
+            try
+            {
+                string publicClientId = null;
+                foreach (var entry in typeof(Plugin).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+                {
+                    if (entry.Key != "TwitchPublicClientId") continue;
+                    publicClientId = entry.Value;
+                    break;
+                }
+                panel = TwitchConnectionPanel.ForProfile(publicClientId, "default", roles,
+                    uri => Application.OpenURL(uri.AbsoluteUri));
+                if (panel.View.CanConnect)
+                {
+                    root = new GameObject("Disposable Personnel Twitch");
+                    UnityEngine.Object.DontDestroyOnLoad(root);
+                    root.AddComponent<TwitchPanelPump>().Panel = panel;
+                }
+                return panel;
+            }
+            catch (Exception)
+            {
+                if (root != null) UnityEngine.Object.Destroy(root);
+                if (panel != null) _ = panel.StopAsync();
+                Debug.LogWarning("[Disposable Personnel] Twitch controls unavailable.");
+                return new TwitchConnectionPanel(null, null);
+            }
+        }
+
+        private static void StopServices()
+        {
+            Application.quitting -= StopServices;
+            _ = twitch.StopAsync();
             _ = offlineImport.StopAsync();
         }
+    }
+
+    internal sealed class TwitchPanelPump : MonoBehaviour
+    {
+        internal TwitchConnectionPanel Panel { get; set; }
+
+        private void Update() => Panel?.Tick();
     }
 }

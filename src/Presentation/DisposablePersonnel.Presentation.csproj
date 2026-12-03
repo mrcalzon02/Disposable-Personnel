@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Persistence/DisposablePersonnel.Persistence.csproj" />
+    <ProjectReference Include="../Providers/DisposablePersonnel.Providers.csproj" />
   </ItemGroup>
 </Project>

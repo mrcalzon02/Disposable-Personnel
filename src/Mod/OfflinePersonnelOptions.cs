@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 namespace DisposablePersonnel.Mod
 {
-    internal sealed class OfflinePersonnelOptions : MonoBehaviour
+    internal sealed partial class OfflinePersonnelOptions : MonoBehaviour
     {
         private static readonly Color BackgroundColor = new Color32(27, 33, 30, 255);
         private static readonly Color TrackColor = new Color32(54, 64, 58, 255);
@@ -30,7 +30,8 @@ namespace DisposablePersonnel.Mod
         private OfflineImportView drawn;
         private Font font;
 
-        internal void Initialize(OfflineImportPanel owner, RosterBrowser rosterBrowser, Func<bool> isVisible)
+        internal void Initialize(OfflineImportPanel owner, RosterBrowser rosterBrowser, Func<bool> isVisible,
+            TwitchConnectionPanel twitch)
         {
             this.isVisible = isVisible ?? throw new ArgumentNullException(nameof(isVisible));
             import = owner;
@@ -71,8 +72,10 @@ namespace DisposablePersonnel.Mod
             start = AddButton(Row(panel, "Import", 12, -188, 125, 30), "Import", StartImport, out _);
             pause = AddButton(Row(panel, "Pause or resume", 145, -188, 132, 30), "Pause", TogglePause, out pauseLabel);
             cancel = AddButton(Row(panel, "Cancel", 285, -188, 137, 30), "Cancel", import.Cancel, out _);
-            AddButton(Row(panel, "Personnel registry", 12, -160, 410, 22), "Personnel registry", OpenRoster, out _);
+            AddButton(Row(panel, "Personnel registry", 12, -160, 242, 22), "Personnel registry", OpenRoster, out _);
+            AddButton(Row(panel, "Twitch connections", 262, -160, 160, 22), "Twitch", OpenConnections, out _);
             BuildRoster();
+            BuildConnections(twitch);
             panel.gameObject.SetActive(false);
         }
 
@@ -163,6 +166,7 @@ namespace DisposablePersonnel.Mod
         private void Toggle()
         {
             if (hrPanel.gameObject.activeSelf) { browser.Close(); hrPanel.gameObject.SetActive(false); return; }
+            if (connectionsPanel.gameObject.activeSelf) { connectionsPanel.gameObject.SetActive(false); return; }
             panel.gameObject.SetActive(!panel.gameObject.activeSelf);
             if (panel.gameObject.activeSelf) Refresh();
         }
@@ -177,10 +181,12 @@ namespace DisposablePersonnel.Mod
             {
                 if (panel.gameObject.activeSelf) panel.gameObject.SetActive(false);
                 if (hrPanel.gameObject.activeSelf) { browser.Close(); hrPanel.gameObject.SetActive(false); }
+                if (connectionsPanel.gameObject.activeSelf) connectionsPanel.gameObject.SetActive(false);
                 return;
             }
             if (panel.gameObject.activeSelf) Refresh();
             if (hrPanel.gameObject.activeSelf) RefreshRoster();
+            if (connectionsPanel.gameObject.activeSelf) RefreshConnections();
         }
 
         private void OnDisable()
@@ -189,6 +195,7 @@ namespace DisposablePersonnel.Mod
             if (panel != null) panel.gameObject.SetActive(false);
             browser?.Close();
             if (hrPanel != null) hrPanel.gameObject.SetActive(false);
+            if (connectionsPanel != null) connectionsPanel.gameObject.SetActive(false);
         }
 
         private void OnDestroy()

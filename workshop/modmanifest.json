@@ -3,6 +3,7 @@
   "Assemblies": [
     "DisposablePersonnel.Core.dll",
     "DisposablePersonnel.Persistence.dll",
+    "DisposablePersonnel.Providers.dll",
     "DisposablePersonnel.Presentation.dll",
     "DisposablePersonnel.Mod.dll"
   ],

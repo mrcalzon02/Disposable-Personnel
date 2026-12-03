@@ -8,12 +8,17 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Presentation/DisposablePersonnel.Presentation.csproj" />
+    <AssemblyMetadata Include="TwitchPublicClientId" Value="$(TwitchPublicClientId)" Condition="'$(TwitchPublicClientId)' != ''" />
     <QuasimorphReference Include="Assembly-CSharp;0Harmony;UnityEngine.CoreModule;UnityEngine.TextRenderingModule;UnityEngine.UIModule;UnityEngine.UI" />
     <Reference Include="@(QuasimorphReference->'$(QuasimorphManagedPath)/%(Identity).dll')">
       <Private>false</Private>
       <ExternallyResolved>true</ExternallyResolved>
     </Reference>
   </ItemGroup>
+  <Target Name="CheckTwitchPublicClientId" BeforeTargets="GenerateAssemblyInfo" Condition="'$(TwitchPublicClientId)' != ''">
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(TwitchPublicClientId)', '\A[A-Za-z0-9_-]{1,128}\z')) != 'True'"
+           Text="TwitchPublicClientId must be a public application ID." />
+  </Target>
   <Target Name="CheckQuasimorphReferences" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="'$(QuasimorphManagedPath)' == ''"
            Text="Set QuasimorphManagedPath to the authorized Quasimorph_Data/Managed directory." />

@@ -107,7 +107,9 @@ Open **Disposable Personnel** in Quasimorph Options or via its button in the Mod
 python tools/build_native_test_package.py --managed "/path/to/Quasimorph_Data/Managed" --output "artifacts/DisposablePersonnel-native-test.zip"
 ```
 
-Build against the authorized installation intended for the test. The ZIP contains the mod manifest and the four mod-owned assemblies. The manifest declares MCM as a dependency. Testing still needs to verify startup and input in the main and pause options, including reopening during a 10,000-name import. See the [runtime probe](docs/IMPLEMENTATION.md#4-runtime-discovery-contract) and [acceptance gates](docs/ACCEPTANCE.md#required-edge-cases).
+Build against the authorized installation intended for the test. The ZIP includes the mod manifest and its five assemblies, and the manifest declares MCM. Testing still needs to verify input in the main and pause options, including reopening during a 10,000-name import. See the [runtime probe](docs/IMPLEMENTATION.md#4-runtime-discovery-contract) and [acceptance gates](docs/ACCEPTANCE.md#required-edge-cases).
+
+**Twitch Connections** uses a developer-registered public application ID supplied at build time through `--twitch-client-id`. Connect opens Twitch approval in the browser. After confirming the participation notice in chat, enable recruitment to collect crew records in the signed-in broadcaster's database. Offline roster controls remain in the same panel. See the [development checkpoints](docs/DEVELOPMENT-CHECKPOINTS.md) for live acceptance and the remaining mission, speech, results, and release work.
 
 ### Native HR roster browser (v0.21)
 
