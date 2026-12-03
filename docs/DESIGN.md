@@ -1,4 +1,4 @@
-# Disposable Personnel — End-to-end design v0.5
+# Disposable Personnel — End-to-end design v0.6
 
 Status: proposed implementation baseline, 2026-12-02. Supersedes the separate-companion concept. Requirements from the owner are distinguished from configurable engineering defaults. No native hook signature is claimed verified until runtime inspection.
 
@@ -100,6 +100,10 @@ Persistence: proposed SQLite if compatible, otherwise transaction-like atomic jo
 Optional catalog: free votes for contracts/requisitions, supply packs (food/ammo/medicine/equipment), supported allies/hostiles, hazards/quasimorphosis, bounties, emergency extraction, faction-themed actions, cosmetic memorial/commendations. Disabled by default. Define action schema, eligible states, permitted quantities, cooldown, global per-mission budgets, expiry, capability/version, optional moderator/operator approval, safe handler and independent success verification. Network workers never mutate Unity/game objects. Main-thread bounded queue at safe lifecycle/turn boundary; no network or storage wait on simulation thread; durable intent/receipt coordinated asynchronously. Reject unsupported, stale, malformed, duplicate or cross-campaign requests. Stop accepting and clear pending presentation on suspend; reconcile authorized pending redemptions safely. No arbitrary code, console, path or unrestricted object IDs.
 
 SDK proposed interfaces: RegisterIntervention, RegisterMissionAdapter, RegisterFactionEventPack, RegisterPersonnelAchievement, GetActiveOperative, GetDeploymentContext, PublishMissionStatistic, PublishAudienceNotification. Versioned capability discovery and validation. Optional Imperium content pack (Munitorum, Mechanicus, Medicae, Inquisition, Chaos, themed records/overlays); independent install, no core dependence. Other mods do not receive credentials.
+
+### Stock-backed logistics
+
+All item call-ins are mandatory save-local transfers from real Magnum stock, never free item grants. Quantum-locked containers permit crew recall of unclaimed contents. Automatically reclaim unused intact dispatched supplies and reconcile normal extraction, consumption, destruction and uncertain ownership without duplication. See [Magnum logistics](LOGISTICS.md) for inventory conservation, item provenance, lore, native and provider integration, and acceptance.
 
 ## 11. Release and maintenance
 

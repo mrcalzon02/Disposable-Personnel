@@ -37,3 +37,7 @@ Start with Stage 00 and Stage 01, then prove secure auth + one new mission with 
 ## Optional native Personnel Deck feature gate
 
 After Stage 05 and core scene discovery: add Magnum button, physical elevator entry/exit and boss movement; then branching corridors, randomly sampled named crew (hard ceiling 50 instantiated crew including generic fill), ambient behavior, optional bubbles, and a physical HR terminal for the full roster. Verify 50 crew and searchable nonspawned identities with 1,000 and 10,000 synthetic registry entries; collect headed evidence and performance measurements, including no population overshoot during refresh or transition. Require headed interactive end-to-end evidence and failure/recovery tests in [PERSONNEL-DECK.md](PERSONNEL-DECK.md). No claim that the deck works until actual native navigation and return are verified. Core streaming release may omit the optional deck until qualified.
+
+## Mandatory stock-backed logistics gate
+
+Any release enabling item call-ins must pass [Magnum logistics](LOGISTICS.md) acceptance: save-specific stock availability, exact transfer/provenance, quantum recall, unused-supply reclamation, conservation, duplicate protection, failed-mission recovery and native headed proof. All providers share this gate. Unsupported inventory categories remain disabled. The original streaming integrations remain in scope independently of the optional Personnel Deck.
