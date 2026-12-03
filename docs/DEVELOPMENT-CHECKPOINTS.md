@@ -24,4 +24,18 @@ The sibling Quasimorph reference assembly (`768a6b663289e9a0f2d5edc3be73e15abf1f
 - **Speech.** Check the one bound actor's life and active view, `Creature.IsSeenByPlayer`, and the actual dungeon camera's bounds. Publish visibility changes to the existing speech router. Headed proof must distinguish real camera visibility from the fog flag and from visibility reported by other cameras.
 - **Results.** `DungeonGameMode.FinishGame` can revise the outcome. Capture the final dungeon event before state teardown and verify the native transition and `MissionSystem.ProcessFinishedDungeonData`. Explicit abort can appear as a death-type reason. Confirm outcome and departure context together before writing a receipt.
 
+## Assignment persistence and game validation
+
+The operations database resolves a deployment by its verified save-lineage and raid identifiers. Only a fresh entry may select a viewer. It stores the selected viewer and display name with one assignment receipt, or stores the decision to keep the base game name. Floor changes and reloads use the saved decision. A renamed viewer keeps the assignment's display name on that deployment. On lookup the assignment worker checks current tactical participation, so a viewer who opts out keeps their historical receipt and the resolver withholds their name. Candidate selection uses the matching clone-role index in the committed roster.
+
+The reference slot metadata saves played ticks and a last-save date. Its global serializer loads a fixed list of game components. A raid object can be correlated in memory during a live session, and a complete save fingerprint could identify one exact saved revision. Reload across a game restart still needs a trustworthy link from that revision to a raid and campaign. An unknown, copied, or overwritten slot cannot establish that link by its slot number alone. The current native observation work leaves Quasimorph's names and saves as they are while collecting lifecycle evidence.
+
+Generate a signature report for the installed assembly with the metadata probe. It reads the assembly file and can run off the game machine when given the matching reference.
+
+```sh
+dotnet run --project tools/NativeOptionsProbe/NativeOptionsProbe.csproj -- --mission "/path/to/Quasimorph_Data/Managed/Assembly-CSharp.dll"
+```
+
+For the installed-game pass, set `DISPOSABLE_PERSONNEL_MISSION_PROBE=1` on the game process to capture sanitized route labels. Capture a fresh launch, a new floor, a visited floor, loading a save, returning to the main menu, restarting, and overwriting a save slot. Check that later observations cannot turn an unknown or resumed raid into a fresh assignment. Record the tested assembly hash along with the observed route. Enable native alias binding only after the link survives those cases.
+
 The walkable Personnel Deck, stock-backed supply calls and recall, and additional audience events have separate acceptance gates. The logistics gate applies before enabling any supply intervention. Streamlabs loyalty and the hosted Twitch viewer panel remain optional extensions.

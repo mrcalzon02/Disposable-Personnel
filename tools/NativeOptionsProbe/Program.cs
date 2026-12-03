@@ -50,6 +50,11 @@ internal static class Program
 {
     private static void Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--mission")
+        {
+            Environment.ExitCode = MissionProbe.Run(args[1]);
+            return;
+        }
         if(args.Length!=1)throw new ArgumentException("Assembly-CSharp.dll required");
         using var file=File.OpenRead(args[0]);
         using var pe=new PEReader(file);

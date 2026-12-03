@@ -23,6 +23,15 @@ namespace DisposablePersonnel.Mod
         [Hook(ModHookType.AfterBootstrap)]
         public static void AfterBootstrap(IModContext context)
         {
+            try
+            {
+                if (Environment.GetEnvironmentVariable("DISPOSABLE_PERSONNEL_MISSION_PROBE") == "1")
+                    NativeMissionObservation.Install();
+            }
+            catch (Exception)
+            {
+                Debug.LogWarning("[Disposable Personnel] Mission observation unavailable.");
+            }
             if (hookInstalled) return;
             try
             {
@@ -37,6 +46,7 @@ namespace DisposablePersonnel.Mod
         [Hook(ModHookType.MainMenuStarted)]
         public static void MainMenuStarted(IModContext context)
         {
+            NativeMissionObservation.ResetAtMainMenu();
             McmFallback.Initialize(AttachOfflinePanel);
         }
 

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using DisposablePersonnel.Core;
 
 namespace DisposablePersonnel.Persistence
@@ -9,14 +11,17 @@ namespace DisposablePersonnel.Persistence
         public DeploymentKey Key { get; }
         public string ViewerId { get; }
         public string RoleId { get; }
+        public string DisplayAlias { get; }
         public MissionResult Result { get; }
         public string SessionId { get; }
 
-        internal DeploymentRecord(DeploymentKey key, string viewerId, string roleId, MissionResult result, string sessionId)
+        internal DeploymentRecord(DeploymentKey key, string viewerId, string roleId, MissionResult result, string sessionId,
+            string displayAlias = null)
         {
             Key = key;
             ViewerId = viewerId;
             RoleId = roleId;
+            DisplayAlias = displayAlias;
             Result = result;
             SessionId = sessionId;
         }
@@ -84,34 +89,42 @@ namespace DisposablePersonnel.Persistence
                 store.Transaction(() =>
                 {
                     long version = (long)store.Scalar("PRAGMA user_version");
-                    if (version == 1) return;
-                    if (version != 0) throw new System.IO.InvalidDataException("Unsupported database schema version.");
-                    store.Execute(@"CREATE TABLE IF NOT EXISTS deployment (
-                        lineage TEXT NOT NULL, mission TEXT NOT NULL, viewer TEXT NOT NULL, role TEXT NOT NULL,
-                        outcome INTEGER, kills INTEGER, turns INTEGER, session TEXT,
-                        PRIMARY KEY(lineage,mission), CHECK(outcome IS NULL OR outcome BETWEEN 0 AND 3),
-                        CHECK (outcome IS NOT NULL OR session IS NULL))");
-                    store.Execute(@"CREATE TABLE IF NOT EXISTS deployment_change (
-                        sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE,
-                        kind INTEGER NOT NULL CHECK(kind IN (1,2)), lineage TEXT NOT NULL, mission TEXT NOT NULL,
-                        UNIQUE(lineage,mission,kind), FOREIGN KEY(lineage,mission) REFERENCES deployment(lineage,mission))");
-                    store.Execute(@"CREATE TABLE IF NOT EXISTS supply_lot (
-                        lineage TEXT NOT NULL, mission TEXT NOT NULL, lot TEXT NOT NULL, provenance TEXT NOT NULL,
-                        issued INTEGER NOT NULL CHECK(issued>0), linked INTEGER NOT NULL CHECK(linked>=0),
-                        examined INTEGER NOT NULL DEFAULT 0 CHECK(examined>=0), reclaimed INTEGER NOT NULL DEFAULT 0 CHECK(reclaimed>=0),
-                        extracted INTEGER NOT NULL DEFAULT 0 CHECK(extracted>=0), lost INTEGER NOT NULL DEFAULT 0 CHECK(lost>=0),
-                        unresolved INTEGER NOT NULL DEFAULT 0 CHECK(unresolved>=0), PRIMARY KEY(lineage,mission,lot),
-                        CHECK (issued=linked+examined+reclaimed+extracted+lost+unresolved))");
-                    store.Execute(@"CREATE TABLE IF NOT EXISTS supply_move (
-                        lineage TEXT NOT NULL, mission TEXT NOT NULL, lot TEXT NOT NULL, receipt TEXT NOT NULL,
-                        source INTEGER NOT NULL, destination INTEGER NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0),
-                        PRIMARY KEY(lineage,mission,lot,receipt),
-                        FOREIGN KEY(lineage,mission,lot) REFERENCES supply_lot(lineage,mission,lot))");
-                    store.Execute("PRAGMA user_version=1");
+                    if (version == 2) return;
+                    if (version == 0) CreateInitialOperationsSchema();
+                    else if (version != 1) throw new InvalidDataException("Unsupported database schema version.");
+                    store.Execute("ALTER TABLE deployment ADD COLUMN display_alias TEXT");
+                    store.Execute(@"CREATE TABLE deployment_no_assignment (
+                        lineage TEXT NOT NULL, mission TEXT NOT NULL, PRIMARY KEY(lineage,mission)) WITHOUT ROWID");
+                    store.Execute("PRAGMA user_version=2");
                 });
                 InitializeInterventions();
             }
             catch { store.Dispose(); throw; }
+        }
+
+        private void CreateInitialOperationsSchema()
+        {
+            store.Execute(@"CREATE TABLE IF NOT EXISTS deployment (
+                lineage TEXT NOT NULL, mission TEXT NOT NULL, viewer TEXT NOT NULL, role TEXT NOT NULL,
+                outcome INTEGER, kills INTEGER, turns INTEGER, session TEXT,
+                PRIMARY KEY(lineage,mission), CHECK(outcome IS NULL OR outcome BETWEEN 0 AND 3),
+                CHECK (outcome IS NOT NULL OR session IS NULL))");
+            store.Execute(@"CREATE TABLE IF NOT EXISTS deployment_change (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE,
+                kind INTEGER NOT NULL CHECK(kind IN (1,2)), lineage TEXT NOT NULL, mission TEXT NOT NULL,
+                UNIQUE(lineage,mission,kind), FOREIGN KEY(lineage,mission) REFERENCES deployment(lineage,mission))");
+            store.Execute(@"CREATE TABLE IF NOT EXISTS supply_lot (
+                lineage TEXT NOT NULL, mission TEXT NOT NULL, lot TEXT NOT NULL, provenance TEXT NOT NULL,
+                issued INTEGER NOT NULL CHECK(issued>0), linked INTEGER NOT NULL CHECK(linked>=0),
+                examined INTEGER NOT NULL DEFAULT 0 CHECK(examined>=0), reclaimed INTEGER NOT NULL DEFAULT 0 CHECK(reclaimed>=0),
+                extracted INTEGER NOT NULL DEFAULT 0 CHECK(extracted>=0), lost INTEGER NOT NULL DEFAULT 0 CHECK(lost>=0),
+                unresolved INTEGER NOT NULL DEFAULT 0 CHECK(unresolved>=0), PRIMARY KEY(lineage,mission,lot),
+                CHECK (issued=linked+examined+reclaimed+extracted+lost+unresolved))");
+            store.Execute(@"CREATE TABLE IF NOT EXISTS supply_move (
+                lineage TEXT NOT NULL, mission TEXT NOT NULL, lot TEXT NOT NULL, receipt TEXT NOT NULL,
+                source INTEGER NOT NULL, destination INTEGER NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0),
+                PRIMARY KEY(lineage,mission,lot,receipt),
+                FOREIGN KEY(lineage,mission,lot) REFERENCES supply_lot(lineage,mission,lot))");
         }
 
         internal static bool ValidId(string value) =>
@@ -137,13 +150,13 @@ namespace DisposablePersonnel.Persistence
                 session = row.IsNull(i+7) ? null : row.GetString(i+7);
             }
             return new DeploymentRecord(new DeploymentKey(row.GetString(i), row.GetString(i+1)),
-                row.GetString(i+2), row.GetString(i+3), result, session);
+                row.GetString(i+2), row.GetString(i+3), result, session, row.GetString(i+8));
         }
 
         public DeploymentRecord FindDeployment(DeploymentKey key)
         {
             if (!ValidKey(key)) throw new ArgumentException("Valid save and mission IDs are required.", nameof(key));
-            var rows = store.Query(@"SELECT lineage,mission,viewer,role,outcome,kills,turns,session
+            var rows = store.Query(@"SELECT lineage,mission,viewer,role,outcome,kills,turns,session,display_alias
                 FROM deployment WHERE lineage=? AND mission=?", row => ReadDeployment(row, 0, true),
                 key.SaveLineageId, key.NativeMissionId);
             return rows.Count == 0 ? null : rows[0];
@@ -154,6 +167,61 @@ namespace DisposablePersonnel.Persistence
             store.Execute("INSERT INTO deployment_change(event_id,kind,lineage,mission) VALUES(?,?,?,?)",
                 Guid.NewGuid().ToString("N"), (int)kind, key.SaveLineageId, key.NativeMissionId);
         }
+
+        private bool HasNoAssignment(DeploymentKey key) => store.Scalar(
+            "SELECT 1 FROM deployment_no_assignment WHERE lineage=? AND mission=?", key.SaveLineageId, key.NativeMissionId) != null;
+
+        private void InsertAssignment(DeploymentKey key, string viewerId, string roleId, string displayAlias = null)
+        {
+            store.Execute("INSERT INTO deployment(lineage,mission,viewer,role,display_alias) VALUES(?,?,?,?,?)",
+                key.SaveLineageId, key.NativeMissionId, viewerId, roleId, displayAlias);
+            AppendChange(key, OperationChangeKind.Assigned);
+        }
+
+        private static bool SafeDisplayAlias(string value)
+        {
+            if (value == null || value.Length > OfflineNames.MaximumAliasLength || !PersonnelJournal.ValidScopeId(value)) return false;
+            for (int index = 0; index < value.Length; index++)
+            {
+                var category = CharUnicodeInfo.GetUnicodeCategory(value, index);
+                if (category == UnicodeCategory.Format || category == UnicodeCategory.LineSeparator ||
+                    category == UnicodeCategory.ParagraphSeparator) return false;
+                if (char.IsHighSurrogate(value[index])) index++;
+            }
+            return true;
+        }
+
+        // The selector reads a local, already authorized recruitment snapshot.
+        // It runs at most once per persisted decision and must not call the game or another store.
+        public DeploymentRecord ResolveAssignment(DeploymentKey key, string actualCloneRoleId, ServiceRoleCatalog roles,
+            Func<PersonnelEntry> selectEligibleViewer = null)
+        {
+            if (!ValidKey(key) || !ValidId(actualCloneRoleId)) return null;
+            if (selectEligibleViewer == null) return ActiveAssignment(FindDeployment(key), actualCloneRoleId);
+
+            return store.Transaction(() =>
+            {
+                var existing = FindDeployment(key);
+                if (existing != null) return ActiveAssignment(existing, actualCloneRoleId);
+                var role = roles?.Find(actualCloneRoleId);
+                if (role == null || role.Branch != ServiceBranch.Clone || !role.Available || !role.TacticalSupported ||
+                    HasNoAssignment(key)) return null;
+                var person = selectEligibleViewer();
+                if (person == null || person.ChannelId != ChannelId || !PersonnelJournal.ValidScopeId(person.ViewerId) ||
+                    !roles.CanBindTactical(person, actualCloneRoleId, ServiceBranch.Clone) || !SafeDisplayAlias(person.Alias))
+                {
+                    // Freeze the base name too. Replayed fresh notifications must not retrofit a viewer.
+                    store.Execute("INSERT INTO deployment_no_assignment(lineage,mission) VALUES(?,?)",
+                        key.SaveLineageId, key.NativeMissionId);
+                    return null;
+                }
+                InsertAssignment(key, person.ViewerId, actualCloneRoleId, person.Alias);
+                return new DeploymentRecord(key, person.ViewerId, actualCloneRoleId, null, null, person.Alias);
+            });
+        }
+
+        private static DeploymentRecord ActiveAssignment(DeploymentRecord record, string roleId)
+            => record != null && record.RoleId == roleId && record.Result == null && SafeDisplayAlias(record.DisplayAlias) ? record : null;
 
         public MutationResult RecordAssignment(DeploymentKey key, PersonnelEntry person, ServiceRoleCatalog catalog,
             string actualCloneRoleId)
@@ -166,11 +234,9 @@ namespace DisposablePersonnel.Persistence
                 if (existing != null)
                     return existing.ViewerId == person.ViewerId && existing.RoleId == actualCloneRoleId
                         ? MutationResult.Duplicate : MutationResult.Conflict;
-                if (catalog == null || !catalog.CanBindTactical(person, actualCloneRoleId, ServiceBranch.Clone))
+                if (catalog == null || !catalog.CanBindTactical(person, actualCloneRoleId, ServiceBranch.Clone) || HasNoAssignment(key))
                     return MutationResult.Rejected;
-                store.Execute("INSERT INTO deployment(lineage,mission,viewer,role) VALUES(?,?,?,?)",
-                    key.SaveLineageId, key.NativeMissionId, person.ViewerId, actualCloneRoleId);
-                AppendChange(key, OperationChangeKind.Assigned);
+                InsertAssignment(key, person.ViewerId, actualCloneRoleId);
                 return MutationResult.Applied;
             });
         }
@@ -198,7 +264,7 @@ namespace DisposablePersonnel.Persistence
             if (afterSequence < 0) throw new ArgumentOutOfRangeException(nameof(afterSequence));
             if (limit < 1 || limit > MaximumPageSize) throw new ArgumentOutOfRangeException(nameof(limit));
             return store.Query(@"SELECT c.sequence,c.event_id,c.kind,d.lineage,d.mission,d.viewer,d.role,
-                d.outcome,d.kills,d.turns,d.session FROM deployment_change c JOIN deployment d
+                d.outcome,d.kills,d.turns,d.session,d.display_alias FROM deployment_change c JOIN deployment d
                 ON d.lineage=c.lineage AND d.mission=c.mission WHERE c.sequence>? ORDER BY c.sequence LIMIT ?", row =>
                 {
                     var kind = (OperationChangeKind)row.GetInt64(2);

@@ -161,6 +161,11 @@ namespace DisposablePersonnel.Persistence
             return id!=null&&byId.TryGetValue(id,out index)?rows[index]:null;
         }
 
+        internal IEnumerable<PersonnelEntry> EntriesForRole(string roleId)
+        {
+            foreach (int position in Bucket(byRole, roleId)) yield return rows[position];
+        }
+
         public PersonnelPreferenceSnapshot FindPreference(string id)
         {
             int i;
