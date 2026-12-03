@@ -6,7 +6,7 @@ A standalone Twitch-connected Quasimorph mod, with optional Streamlabs integrati
 
 ## Project status
 
-Design baseline v0.4. No installable mod, production credentials, hosted service, or verified game hooks yet. The original test file is preserved.
+Design baseline v0.5. No installable mod, production credentials, hosted service, or verified game hooks yet. The original test file is preserved.
 
 ## Product contract
 
@@ -14,7 +14,7 @@ Design baseline v0.4. No installable mod, production credentials, hosted service
 - Dedicated native **Options > Disposable Personnel** console, available in main and pause menus. MCM provides compatibility/fallback access, not a separate management application.
 - No companion executable, runtime installer, user-created developer app, public port, or manual server administration.
 - The game itself displays viewer-assigned operative names and optional moderated in-world speech bubbles. Streamlabs browser sources supplement rather than replace native presentation.
-- Optional walkable Magnum Personnel Deck: control the boss, meet viewer-named crew and use a physical elevator to enter and return.
+- Optional walkable Magnum Personnel Deck: control the boss, meet up to 50 randomly selected viewer-named crew, explore branching corridors, browse the complete roster via an HR terminal, and use a physical elevator to enter and return.
 - Fresh deployments recruit viewers automatically when enabled; an existing mission keeps its operative across floor transitions and reloads.
 - All secret entry uses password masking, and secrets never enter Git, Workshop assets, logs, saves, or public overlay state.
 - Vanilla play remains unaffected when integrations are disabled, unavailable, or incompatible.

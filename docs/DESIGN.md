@@ -1,4 +1,4 @@
-# Disposable Personnel — End-to-end design v0.4
+# Disposable Personnel — End-to-end design v0.5
 
 Status: proposed implementation baseline, 2026-12-02. Supersedes the separate-companion concept. Requirements from the owner are distinguished from configurable engineering defaults. No native hook signature is claimed verified until runtime inspection.
 
@@ -120,4 +120,4 @@ These are implementation reference entry points, not proof of live integration. 
 
 ## 12. Magnum Personnel Deck
 
-The owner requested an optional walkable room aboard the Magnum, accessible by a dedicated ship management button and physical elevator, with the boss under direct player control and viewer-named NPC crew milling about. The [Personnel Deck specification](PERSONNEL-DECK.md) defines its isolated scene lifecycle, elevator entrance/exit, reuse of the registry and speech bubbles, safeguards and acceptance. This is not a tactical mission and must not trigger recruitment assignment, redemption, game time, or clone state changes.
+The owner requested an optional walkable room aboard the Magnum, accessible by a dedicated ship management button and physical elevator, with the boss under direct player control and viewer-named NPC crew milling about. Branching corridors provide expansion room; the deck instantiates at most 50 randomly sampled eligible crew, regardless of channel/registry size. The physical HR terminal exposes the complete retained roster through asynchronous searchable, paginated and virtualized records, not additional NPCs. The [Personnel Deck specification](PERSONNEL-DECK.md) defines its isolated scene lifecycle, elevator entrance/exit, reuse of the registry and speech bubbles, safeguards and acceptance. This is not a tactical mission and must not trigger recruitment assignment, redemption, game time, or clone state changes.
