@@ -1,0 +1,15 @@
+{
+  "UniqueModName": "MrCalzon02_DisposablePersonnel",
+  "Assemblies": [
+    "DisposablePersonnel.Core.dll",
+    "DisposablePersonnel.Persistence.dll",
+    "DisposablePersonnel.Presentation.dll",
+    "DisposablePersonnel.Mod.dll"
+  ],
+  "Dependencies": [
+    "Crynano_ModConfigMenu"
+  ],
+  "SteamTags": [
+    "Utility"
+  ]
+}

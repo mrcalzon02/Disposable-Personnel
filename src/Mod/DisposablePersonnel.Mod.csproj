@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>DisposablePersonnel.Mod</AssemblyName>
+    <RootNamespace>DisposablePersonnel.Mod</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Presentation/DisposablePersonnel.Presentation.csproj" />
+    <QuasimorphReference Include="Assembly-CSharp;0Harmony;UnityEngine.CoreModule;UnityEngine.TextRenderingModule;UnityEngine.UIModule;UnityEngine.UI" />
+    <Reference Include="@(QuasimorphReference->'$(QuasimorphManagedPath)/%(Identity).dll')">
+      <Private>false</Private>
+      <ExternallyResolved>true</ExternallyResolved>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckQuasimorphReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(QuasimorphManagedPath)' == ''"
+           Text="Set QuasimorphManagedPath to the authorized Quasimorph_Data/Managed directory." />
+    <Error Condition="!Exists('$(QuasimorphManagedPath)/%(QuasimorphReference.Identity).dll')"
+           Text="Missing Quasimorph reference %(QuasimorphReference.Identity).dll." />
+  </Target>
+</Project>

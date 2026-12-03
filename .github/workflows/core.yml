@@ -7,6 +7,7 @@ on:
       - 'src/Persistence/**'
       - 'src/Providers/**'
       - 'src/Presentation/**'
+      - 'src/Mod/**'
       - 'tests/Core.Tests/**'
       - '.github/workflows/core.yml'
   workflow_dispatch:

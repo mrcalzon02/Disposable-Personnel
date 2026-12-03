@@ -55,7 +55,9 @@ A synthetic test-channel chat event -> known eligible immutable viewer ID -> one
 
 ## 4. Runtime discovery contract
 
-Use authorized test runner, not a live player's save, and read only before editing. Locate Quasimorph_Data/Managed, Assembly-CSharp, Unity UI assemblies, 0Harmony and MCM (Workshop 3469678797); record hashes, file versions, target framework/runtime, mod manifest sample and verified loader hooks. Public examples describe [Hook(...)] and IModContext; treat them as discovery leads, not signatures guaranteed for our installation. Official mod guide requires manifest, DLL and thumbnail; validate dependency metadata with installed loader. Official MCM registration is RegisterModConfig(modName, configFilePath, onConfigSaved) or newer property-list overload; use only supported nonsecret fields. The native Options tab must be separately discovered.
+On the test runner, use `tools/Inspect-GameRuntime.ps1 -GameRoot <game root> -McmDll <MCM.dll> -InspectSignatures` to record assembly hashes, loader hooks and public settings and MCM signatures. The probe uses metadata-only reflection. Refer to the report for the actual version being tested. Official mod packaging requires a manifest, DLL and thumbnail. Validate dependency resolution against the installed loader. Official MCM registration is `RegisterModConfig(modName, configFilePath, onConfigSaved)` or the property-list overload. Only register supported nonsecret fields.
+
+The offline adapter uses `MGSC.Hook(ModHookType.AfterBootstrap)` and the public `MGSC.GameSettingsScreen.Show(System.Action)` signature found in the sibling Imperium reference assembly. The disposable test build patches that method to attach the roster controls once per settings screen. The application-owned import survives closing or recreating the view. Verify the same API, loader behavior and main/pause access on the actual game build before qualifying Workshop installation.
 
 Inspect actual native method and object contracts for:
 - game init/shutdown, main/pause Options and scale/scene lifetime;

@@ -87,3 +87,11 @@ See [Chat intake](CHAT-INTAKE.md). Portable ChatIntakeMetadataAndVisibility and 
 ## Automatic participation qualification (v0.17)
 
 [Participation](PARTICIPATION.md) supersedes earlier mandatory individual opt-in language. Test AutomaticParticipationAndRestrictions including pending/unknown retirement, crew-only, explicit resume and enemy-pool gating, with durable replay. Require native current-state selection and name removal proof for all actual pools, authorized provider notice, moderation and reliable inbox before live rollout.
+
+## Native offline import smoke test
+
+Build the [native test package](../README.md#offline-roster-processing) from the target installation and collect the read-only signature report. Use an isolated game profile with MCM installed and a synthetic UTF-8 name file. Confirm the `Disposable Personnel` control is present in the main menu and paused game's Options. Open and close Options twice and check that one control renders and responds on each screen.
+
+Run separate 2,000-name and 10,000-name imports. Capture the progress bar and committed counts during import and after completion. Close Options, continue interacting with the game, then reopen Options and check that the same import is still there. Pause until the count stops at a batch boundary, resume, then cancel a separate run and confirm the committed count after reopening the roster. Reimport the original file and verify that already committed names are counted as unchanged. Use the frame and input measurements from the [performance gate](PERFORMANCE.md#4-acceptance-and-performance-evidence).
+
+The portable fixture groups exercise the panel and database. The native test package can be compiled against reference assemblies. Game launch, input, rendering, MCM fallback and Workshop installation need their own runtime evidence.
