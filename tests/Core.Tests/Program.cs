@@ -1065,7 +1065,9 @@ internal static class Program
             Check(AwaitCommand(noRevive.Ticket).EnrollmentOutcome==RegistrationOutcome.Rejected,"Enlist cannot revive retired");
             Check(send("registered","combat","!combat on",1006).Command==ChatCommandDisposition.Rejected,"Combat policy");
             Check(send("registered","arbitrary","!spawn arbitrary",1007).Command==ChatCommandDisposition.Unknown,"No arbitrary commands");
-            Check(send("missing","missing-retire","!retire",1008).Command==ChatCommandDisposition.Retry,"Unregistered retirement not falsely acknowledged");
+            var missing=send("missing","missing-retire","!retire",1008);
+            Check(missing.Command==ChatCommandDisposition.Queued&&AwaitCommand(missing.Ticket).Outcome==PreferenceOutcome.Applied&&
+                worker.ParticipationFor("missing")==ParticipationMode.Retired,"Unregistered retirement committed without roster row");
             Check(worker.ReadIndex!=null,"Index available");
             intake.ReplaceVisibility("deck",1,1010,true,new[]{new VisibleSpeechActor("actor",worker.ReadIndex.Find("registered"))});
             // The actual policy must exclude retired actors; use separate fresh visible
@@ -1091,9 +1093,86 @@ internal static class Program
         }
     }
 
+    private static void AutomaticParticipationAndRestrictions()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        RegistryCoordinator worker=null;
+        try
+        {
+            var catalog=Catalog();
+            worker=RegistryCoordinator.Start(path,"fixture-channel","profile-A",catalog,8,4,8,5);
+            worker.SetRegistrationPaused(true);
+            AwaitRegistry(worker,s=>s.Phase==RegistryWorkerPhase.Running&&s.RegistrationPaused);
+            // Automatic recruitment is the enabled intake's default; operator
+            // permission allows tactical pools without a per-viewer command.
+            var intake=new TwitchChatIntake(worker);
+            var policy=new ChatPermissions(true,true,true,true);
+            intake.SetEnabled(true,1000);
+            Func<string,string,string,long,bool,ChatIntakeResult> send=(viewer,id,line,time,command)=>
+                intake.Receive(new TwitchChatMetadata("fixture-channel",null,viewer,viewer,id,time,command),
+                    policy,time,()=>line,_=>true);
+            Check(send("auto","a","ordinary",1001,false).Registration==RegistrationAdmission.Queued,"No manual opt-in required");
+            Check(send("before-retire","b","ordinary",1002,false).Registration==RegistrationAdmission.Queued,"Pending registration");
+            Check(send("before-crew","c","ordinary",1003,false).Registration==RegistrationAdmission.Queued,"Pending crew registration");
+            var retired=send("before-retire","retire","!retire",1004,true);
+            Check(retired.Command==ChatCommandDisposition.Queued&&
+                worker.ParticipationFor("before-retire")==ParticipationMode.Retired,"Pending restriction gates selection");
+            Check(AwaitCommand(retired.Ticket).Outcome==PreferenceOutcome.Applied&&
+                retired.Ticket.Result.Current==null,"ID-only exclusion before registration");
+            var crew=send("before-crew","crew","!crew",1005,true);
+            Check(crew.Command==ChatCommandDisposition.Queued&&
+                AwaitCommand(crew.Ticket).Outcome==PreferenceOutcome.Applied,"Crew-only before registration");
+            Check(worker.ParticipationFor("before-crew")==ParticipationMode.CrewOnly,"Crew-only gate");
+            Check(send("before-retire","later","ordinary",1006,false).Metadata==MetadataDisposition.Rejected,"Retired metadata refused");
+            Check(worker.ReadIndex.Count==0,"Private markers not registered people");
+            worker.RequestStop();
+            Check(worker.Completion.GetAwaiter().GetResult()==RegistryWorkerPhase.Stopped,"Drained");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                Check(store.Count==2&&store.Find("before-retire")==null&&
+                    store.ParticipationFor("before-retire")==ParticipationMode.Retired,"Retirement survives restart without row");
+                var auto=store.Find("auto");
+                var aboard=store.Find("before-crew");
+                Check(auto.TacticalAllowed&&ParticipationPolicy.CanNameEnemy(auto,true)&&
+                    !ParticipationPolicy.CanNameEnemy(auto,false),"Automatic policy and independent enemy toggle");
+                Check(aboard.Eligible&&aboard.ServiceRoleId=="crew"&&!aboard.TacticalAllowed&&
+                    ParticipationPolicy.CanAppearAboard(aboard)&&!ParticipationPolicy.CanNameCombatant(aboard)&&
+                    !ParticipationPolicy.CanNameEnemy(aboard,true),"Crew-only excluded from every combat pool");
+                Check(store.ApplyBatch(new[]{Person("before-retire")},catalog,new Random(8)).Single()==RegistrationOutcome.Rejected,
+                    "New admission cannot bypass tombstone");
+                Check(store.ApplyPreference(Pref("before-retire","resume",0,PreferenceAction.ResumeCrew))==PreferenceOutcome.Applied,
+                    "Explicit re-enlistment changes marker");
+                Check(store.ApplyBatch(new[]{Person("before-retire")},catalog,new Random(9)).Single()==RegistrationOutcome.Created&&
+                    store.Find("before-retire").ServiceRoleId=="crew"&&!store.Find("before-retire").TacticalAllowed,
+                    "Explicit resume begins as crew");
+                var suppress=Pref("auto","retire-known",0,PreferenceAction.RetireAll);
+                Check(store.ApplyPreference(suppress)==PreferenceOutcome.Applied&&
+                    store.ApplyPreference(suppress)==PreferenceOutcome.Duplicate,"Retire idempotent");
+                Check(!ParticipationPolicy.CanAppearAboard(store.Find("auto"))&&
+                    !ParticipationPolicy.CanNameEnemy(store.Find("auto"),true),"Retired excluded everywhere");
+                Check(store.ApplyPreference(Pref("auto","crew-after-retire",0,PreferenceAction.CrewOnly))==PreferenceOutcome.Applied&&
+                    store.ParticipationFor("auto")==ParticipationMode.Retired,"Crew command cannot undo retirement");
+            }
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                Check(store.ParticipationFor("auto")==ParticipationMode.Retired&&
+                    store.ParticipationFor("before-retire")==ParticipationMode.CrewOnly&&
+                    store.ParticipationFor("before-crew")==ParticipationMode.CrewOnly,"Restriction replay");
+                Check(store.ApplyPreference(Pref("auto","retire-known",0,PreferenceAction.RetireAll))==PreferenceOutcome.Duplicate,
+                    "Durable replay protection");
+            }
+        }
+        finally
+        {
+            if(worker!=null){worker.RequestStop();worker.Completion.GetAwaiter().GetResult();}
+            System.IO.Directory.Delete(dir,true);
+        }
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment, AutomaticParticipationAndRestrictions };
         int failed = 0;
         foreach (var test in cases)
         {

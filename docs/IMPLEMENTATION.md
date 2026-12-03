@@ -140,3 +140,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.16: provider-facing chat intake
 
 [Chat intake](CHAT-INTAKE.md) connects W04/W05/W06 local components: lazy body access, bounded metadata and replay caches, priority explicit enlistment, committed preference tickets, visibility-gated speech. Actual authentication/socket transport and authoritative moderation/consent, durable unregistered opt-outs and provider inbox remain required before live rollout.
+
+## v0.17: automatic participation policy
+
+[Participation](PARTICIPATION.md) updates W04/W05/W06/W12: default automatic eligible chatter admission, explicit free crew-only and retirement, private pre-registration restrictions, pending selection protection, and independently configurable enemy namesake eligibility. Native naming pools and live provider authorization remain unimplemented.

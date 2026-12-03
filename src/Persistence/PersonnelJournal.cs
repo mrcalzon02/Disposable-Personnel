@@ -32,7 +32,7 @@ namespace DisposablePersonnel.Persistence
         {
             EnsureUsable();
             if(catalog==null) throw new ArgumentNullException(nameof(catalog));
-            return new PersonnelReadIndex(ChannelId,ProfileId,revision,rows.Values,catalog,preferenceRevisions);
+            return new PersonnelReadIndex(ChannelId,ProfileId,revision,rows.Values,catalog,preferenceRevisions,unregisteredRestrictions);
         }
 
         private PersonnelJournal(FileStream stream,string channelId,string profileId)
@@ -239,10 +239,14 @@ namespace DisposablePersonnel.Persistence
                     outcomes.Add(RegistrationOutcome.Updated);
                     continue;
                 }
-                string role=catalog.DrawInitial(random,candidate.TacticalAllowed).Id;
+                var restriction=UnregisteredParticipation(candidate.ViewerId);
+                if(restriction==ParticipationMode.Retired)
+                { outcomes.Add(RegistrationOutcome.Rejected); continue; }
+                bool tacticalAllowed=candidate.TacticalAllowed&&restriction!=ParticipationMode.CrewOnly;
+                string role=catalog.DrawInitial(random,tacticalAllowed).Id;
                 if(!ValidField(role,128)) throw new InvalidDataException("Invalid catalog role.");
                 changed[candidate.ViewerId]=new PersonnelEntry(ChannelId,candidate.ViewerId,candidate.Alias,
-                    candidate.Eligible,role,candidate.Source,candidate.TacticalAllowed);
+                    candidate.Eligible,role,candidate.Source,tacticalAllowed);
                 outcomes.Add(RegistrationOutcome.Created);
             }
             if(changed.Count>0) Append(changed);
@@ -270,7 +274,11 @@ namespace DisposablePersonnel.Persistence
                 payload=memory.ToArray();
             }
             AppendFrame(payload);
-            foreach(var row in changed.Values) rows[row.ViewerId]=row;
+            foreach(var row in changed.Values)
+            {
+                rows[row.ViewerId]=row;
+                unregisteredRestrictions.Remove(row.ViewerId);
+            }
             revision=checked(revision+1);
         }
 

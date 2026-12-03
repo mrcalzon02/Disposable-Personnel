@@ -76,6 +76,9 @@ namespace DisposablePersonnel.Persistence
         private readonly Dictionary<string,RegistryCommandTicket> activeCommands=
             new Dictionary<string,RegistryCommandTicket>(StringComparer.Ordinal);
         private readonly ServiceRoleCatalog catalog;
+        // At most one entry per active restrictive ticket, not per chatter.
+        private readonly Dictionary<string,int> pendingRetirement=new Dictionary<string,int>(StringComparer.Ordinal);
+        private readonly Dictionary<string,int> pendingCrewOnly=new Dictionary<string,int>(StringComparer.Ordinal);
         private readonly int commandCapacity;
         private readonly Stopwatch clock=new Stopwatch();
         private bool accepting=true,paused;
@@ -130,16 +133,52 @@ namespace DisposablePersonnel.Persistence
             }
         }
 
+        // Fast conservative selection gate while the authoritative journal
+        // processes a restriction and before the next HR snapshot is published.
+        public ParticipationMode ParticipationFor(string viewerId)
+        {
+            lock(gate)
+            {
+                if(!accepting||string.IsNullOrWhiteSpace(viewerId)||pendingRetirement.ContainsKey(viewerId))
+                    return ParticipationMode.Retired;
+                var index=ReadIndex;
+                if(index==null)return ParticipationMode.Retired;
+                var mode=index.ParticipationFor(viewerId);
+                if(mode==ParticipationMode.Retired)return mode;
+                return pendingCrewOnly.ContainsKey(viewerId)?ParticipationMode.CrewOnly:mode;
+            }
+        }
+
+        private void TrackRestriction(PreferenceCommand command,int delta)
+        {
+            if(command==null)return;
+            Dictionary<string,int> map=null;
+            if(command.Action==PreferenceAction.RetireAll||command.Action==PreferenceAction.Retire)
+                map=pendingRetirement;
+            else if(command.Action==PreferenceAction.CrewOnly||command.Action==PreferenceAction.DisallowTactical)
+                map=pendingCrewOnly;
+            if(map==null)return;
+            int previous;
+            map.TryGetValue(command.ViewerId,out previous);
+            int next=previous+delta;
+            if(next<=0)map.Remove(command.ViewerId);else map[command.ViewerId]=next;
+        }
+
         private bool ValidFreeCommand(PreferenceCommand command)
         {
             if(command==null||command.ChannelId!=ChannelId||command.ProfileId!=ProfileId||
                 string.IsNullOrWhiteSpace(command.ViewerId)||command.ViewerId.Length>128||
                 string.IsNullOrWhiteSpace(command.OperationId)||command.OperationId.Length>128||
-                command.ExpectedRevision<1||command.ExpectedRevision==long.MaxValue||
+                command.ExpectedRevision==long.MaxValue||
                 !Enum.IsDefined(typeof(PreferenceAction),command.Action)||
                 command.Action==PreferenceAction.VerifiedTransfer||command.Provider!=null||
                 command.ProviderReceiptId!=null||command.QuotedCredits!=0||command.VerifiedCredits!=0)
                 return false;
+            if(command.IsParticipationControl)
+            {
+                if(command.ExpectedRevision!=0||command.ViewerId.StartsWith(OfflineNames.IdPrefix,StringComparison.OrdinalIgnoreCase))return false;
+            }
+            else if(command.ExpectedRevision<1)return false;
             return command.Action==PreferenceAction.SetOfflineRole
                 ? !string.IsNullOrWhiteSpace(command.RoleId)&&command.RoleId.Length<=128
                 : command.RoleId==null;
@@ -164,6 +203,7 @@ namespace DisposablePersonnel.Persistence
                 if(activeCommands.Count>=commandCapacity){commandBackpressure++;return CommandAdmission.Full;}
                 ticket=new RegistryCommandTicket(command);
                 activeCommands.Add(command.OperationId,ticket);
+                TrackRestriction(command,1);
                 commands.Enqueue(ticket);
                 peakCommands=Math.Max(peakCommands,activeCommands.Count);
                 Monitor.Pulse(gate);
@@ -302,8 +342,22 @@ namespace DisposablePersonnel.Persistence
                                 result=new RegistryCommandResult(CommandPhase.Completed,preference,journal.FindPreference(command.Command.ViewerId));
                             }
                             committedRevision=journal.Revision;
+                            // Publish restrictive/restore decisions before clearing
+                            // pending protection. Explicit commands are bounded;
+                            // index rebuilds remain on the worker, never on ingress.
+                            if(command.Command!=null&&
+                                (command.Command.IsParticipationControl||
+                                 command.Command.Action==PreferenceAction.Retire||
+                                 command.Command.Action==PreferenceAction.Reenlist||
+                                 command.Command.Action==PreferenceAction.DisallowTactical||
+                                 command.Command.Action==PreferenceAction.AllowTactical))
+                            {
+                                error="registry-index";
+                                PublishIndex(journal,true);
+                            }
                             lock(gate)
                             {
+                                TrackRestriction(command.Command,-1);
                                 command.Publish(result);
                                 activeCommands.Remove(command.OperationId);
                                 inFlight=null;commandsCompleted++;
@@ -340,7 +394,7 @@ namespace DisposablePersonnel.Persistence
                         inFlight.Publish(new RegistryCommandResult(CommandPhase.Uncertain));
                     foreach(var ticket in commands)
                         ticket.Publish(new RegistryCommandResult(CommandPhase.NotExecuted));
-                    commands.Clear();activeCommands.Clear();inFlight=null;
+                    commands.Clear();activeCommands.Clear();pendingRetirement.Clear();pendingCrewOnly.Clear();inFlight=null;
                     registration.SealSource();
                 }
                 Publish(RegistryWorkerPhase.Failed,error,true);

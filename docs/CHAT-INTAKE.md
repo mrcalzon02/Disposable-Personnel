@@ -19,3 +19,7 @@ Commands admitted as memory tickets are not yet durable. A stale revision must b
 ## Verification
 
 Portable tests integrate actual journal worker with synthetic normalized messages: 10,000 offscreen senders cause zero body reads/moderation or speech storage; bounded ordinary metadata admission; visible body and immutable identity, replay/delete/visibility gates, wrong shared-chat scope, disable; explicit enlist with full paused ordinary lane, no implicit combat consent, retire receipt and no reactivation, arbitrary command rejection, unknown retire Retry, prefix speech and graceful drain. These prove local integration only, not Twitch connectivity or native performance. Production requires actual EventSub/OAuth, authorization policy, opt-out across unknown/pending identities, durable command/provider inbox, real UI/culling and headed verification.
+
+## v0.17 superseding participation policy
+
+[Participation](PARTICIPATION.md) replaces the mandatory per-viewer opt-in interpretation and previous unknown-retirement Retry limitation. Once authorized/configured with notice, eligible chatters participate automatically unless restricted. !crew/!retire accept ID-only durable controls before registration, !reenlist restores crew-only, and pending restrictions gate speech. Queue-full/failure still requires explicit reconciliation. No native enemy naming or actor suppression proof yet.

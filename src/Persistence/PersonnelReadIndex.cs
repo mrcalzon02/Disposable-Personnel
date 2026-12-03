@@ -98,6 +98,8 @@ namespace DisposablePersonnel.Persistence
         private readonly PersonnelEntry[] rows;
         private readonly ServiceBranch?[] branches;
         private readonly long[] preferenceRevisions;
+        private readonly Dictionary<string,ParticipationMode> unregisteredRestrictions=
+            new Dictionary<string,ParticipationMode>(StringComparer.Ordinal);
         private readonly Dictionary<string,int> byId=new Dictionary<string,int>(StringComparer.Ordinal);
         private readonly Dictionary<string,List<int>> byRole=new Dictionary<string,List<int>>(StringComparer.Ordinal);
         private readonly Dictionary<PersonnelSource,List<int>> bySource=new Dictionary<PersonnelSource,List<int>>();
@@ -109,9 +111,11 @@ namespace DisposablePersonnel.Persistence
         public int EligibleCount { get; }
 
         internal PersonnelReadIndex(string channel,string profile,long revision,
-            IEnumerable<PersonnelEntry> source,ServiceRoleCatalog catalog,IReadOnlyDictionary<string,long> revisions)
+            IEnumerable<PersonnelEntry> source,ServiceRoleCatalog catalog,IReadOnlyDictionary<string,long> revisions,
+            IReadOnlyDictionary<string,ParticipationMode> restrictions)
         {
             ChannelId=channel; ProfileId=profile; JournalRevision=revision;
+            foreach(var pair in restrictions)unregisteredRestrictions.Add(pair.Key,pair.Value);
             var sorted=new List<PersonnelEntry>(source);
             sorted.Sort((a,b)=>{
                 int name=StringComparer.OrdinalIgnoreCase.Compare(a.Alias,b.Alias);
@@ -161,6 +165,15 @@ namespace DisposablePersonnel.Persistence
         {
             int i;
             return id!=null&&byId.TryGetValue(id,out i)?new PersonnelPreferenceSnapshot(rows[i],preferenceRevisions[i]):null;
+        }
+
+        public ParticipationMode ParticipationFor(string id)
+        {
+            if(string.IsNullOrWhiteSpace(id))return ParticipationMode.Retired;
+            var person=Find(id);
+            if(person!=null)return ParticipationPolicy.ModeOf(person);
+            ParticipationMode mode;
+            return unregisteredRestrictions.TryGetValue(id,out mode)?mode:ParticipationMode.Automatic;
         }
 
         internal sealed class Matches

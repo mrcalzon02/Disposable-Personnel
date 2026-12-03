@@ -7,7 +7,8 @@ namespace DisposablePersonnel.Persistence
 {
     public enum PreferenceAction
     {
-        ChooseCrew, Retire, Reenlist, AllowTactical, DisallowTactical, SetOfflineRole, VerifiedTransfer
+        ChooseCrew, Retire, Reenlist, AllowTactical, DisallowTactical, SetOfflineRole, VerifiedTransfer,
+        CrewOnly, RetireAll, ResumeCrew
     }
 
     public enum PreferenceOutcome { Applied, Duplicate, Conflict, Rejected, Stale, ReconciliationRequired }
@@ -27,6 +28,10 @@ namespace DisposablePersonnel.Persistence
         public string ProviderReceiptId { get; }
         public int QuotedCredits { get; }
         public int VerifiedCredits { get; }
+        // Revision-independent self-restrictions; an authenticated user's safety
+        // request must also work before their first registration commits.
+        public bool IsParticipationControl => Action==PreferenceAction.CrewOnly||
+            Action==PreferenceAction.RetireAll||Action==PreferenceAction.ResumeCrew;
         public PreferenceCommand(string channelId,string profileId,string viewerId,string operationId,
             long expectedRevision,PreferenceAction action,string roleId=null,string provider=null,
             string providerReceiptId=null,int quotedCredits=0,int verifiedCredits=0)
@@ -61,6 +66,24 @@ namespace DisposablePersonnel.Persistence
         private readonly Dictionary<string,PreferenceCommand> transferReceipts=
             new Dictionary<string,PreferenceCommand>(StringComparer.Ordinal);
 
+        // A private ID-only marker, not a registered or spawnable character.
+        private readonly Dictionary<string,ParticipationMode> unregisteredRestrictions=
+            new Dictionary<string,ParticipationMode>(StringComparer.Ordinal);
+
+        private ParticipationMode UnregisteredParticipation(string viewerId)
+        {
+            ParticipationMode mode;
+            return unregisteredRestrictions.TryGetValue(viewerId,out mode)?mode:ParticipationMode.Automatic;
+        }
+
+        public ParticipationMode ParticipationFor(string viewerId)
+        {
+            EnsureUsable();
+            if(string.IsNullOrWhiteSpace(viewerId))return ParticipationMode.Retired;
+            var person=Find(viewerId);
+            return person==null?UnregisteredParticipation(viewerId):ParticipationPolicy.ModeOf(person);
+        }
+
         private long PreferenceRevision(string viewerId)
         {
             long value;
@@ -77,8 +100,13 @@ namespace DisposablePersonnel.Persistence
         {
             if(command==null||command.ChannelId!=ChannelId||command.ProfileId!=ProfileId||
                 !ValidField(command.ViewerId,128)||!ValidField(command.OperationId,128)||
-                command.ExpectedRevision<1||command.ExpectedRevision==long.MaxValue||
+                command.ExpectedRevision==long.MaxValue||
                 !Enum.IsDefined(typeof(PreferenceAction),command.Action))return false;
+            if(command.IsParticipationControl)
+            {
+                if(command.ExpectedRevision!=0||command.ViewerId.StartsWith(OfflineNames.IdPrefix,StringComparison.OrdinalIgnoreCase))return false;
+            }
+            else if(command.ExpectedRevision<1)return false;
             bool paid=command.Action==PreferenceAction.VerifiedTransfer;
             bool hasTarget=paid||command.Action==PreferenceAction.SetOfflineRole;
             if(hasTarget?!ValidField(command.RoleId,128):command.RoleId!=null)return false;
@@ -106,6 +134,22 @@ namespace DisposablePersonnel.Persistence
             if(paid&&transferReceipts.TryGetValue(TransferKey(command),out existing))
                 return existing.Same(command)?PreferenceOutcome.Duplicate:PreferenceOutcome.Conflict;
             PersonnelEntry old;
+            if(command.IsParticipationControl)
+            {
+                rows.TryGetValue(command.ViewerId,out old);
+                if(old!=null&&old.Source!=PersonnelSource.Twitch)return PreferenceOutcome.Rejected;
+                var mode=old==null?UnregisteredParticipation(command.ViewerId):ParticipationPolicy.ModeOf(old);
+                if(command.Action==PreferenceAction.ResumeCrew&&mode!=ParticipationMode.Retired)
+                    return PreferenceOutcome.Rejected;
+                if(old!=null)
+                {
+                    bool eligible=command.Action==PreferenceAction.RetireAll?false:
+                        command.Action==PreferenceAction.ResumeCrew?true:old.Eligible;
+                    string role=command.Action==PreferenceAction.RetireAll?old.ServiceRoleId:ServiceRole.CrewId;
+                    next=new PersonnelEntry(ChannelId,old.ViewerId,old.Alias,eligible,role,old.Source,false);
+                }
+                return PreferenceOutcome.Applied;
+            }
             if(!rows.TryGetValue(command.ViewerId,out old))
                 return paid?PreferenceOutcome.ReconciliationRequired:PreferenceOutcome.Rejected;
             if(PreferenceRevision(command.ViewerId)!=command.ExpectedRevision)
@@ -149,8 +193,21 @@ namespace DisposablePersonnel.Persistence
 
         private void AcceptPreference(PreferenceCommand command,PersonnelEntry next)
         {
-            rows[command.ViewerId]=next;
-            preferenceRevisions[command.ViewerId]=checked(command.ExpectedRevision+1);
+            long priorRevision=PreferenceRevision(command.ViewerId);
+            if(next==null)
+            {
+                var previous=UnregisteredParticipation(command.ViewerId);
+                var mode=command.Action==PreferenceAction.RetireAll||
+                    (command.Action==PreferenceAction.CrewOnly&&previous==ParticipationMode.Retired)
+                    ?ParticipationMode.Retired:ParticipationMode.CrewOnly;
+                unregisteredRestrictions[command.ViewerId]=mode;
+            }
+            else
+            {
+                rows[command.ViewerId]=next;
+                unregisteredRestrictions.Remove(command.ViewerId);
+            }
+            preferenceRevisions[command.ViewerId]=checked(priorRevision+1);
             preferenceReceipts.Add(command.OperationId,command);
             if(command.Action==PreferenceAction.VerifiedTransfer)
                 transferReceipts.Add(TransferKey(command),command);
@@ -215,7 +272,13 @@ namespace DisposablePersonnel.Persistence
                             (old.ServiceRoleId!=row.ServiceRoleId||old.Source!=row.Source||
                              old.Eligible!=row.Eligible||old.TacticalAllowed!=row.TacticalAllowed))
                             throw new InvalidDataException("Registration frame changes authoritative preference.");
+                        var restriction=UnregisteredParticipation(row.ViewerId);
+                        if(restriction==ParticipationMode.Retired||
+                            (restriction==ParticipationMode.CrewOnly&&
+                             (!row.Eligible||row.TacticalAllowed||row.ServiceRoleId!=ServiceRole.CrewId)))
+                            throw new InvalidDataException("Registration violates participation restriction.");
                         rows[row.ViewerId]=row;
+                        unregisteredRestrictions.Remove(row.ViewerId);
                     }
                     return;
                 }

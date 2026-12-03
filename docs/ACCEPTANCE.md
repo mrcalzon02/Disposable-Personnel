@@ -83,3 +83,7 @@ See [registry coordinator](REGISTRY-COORDINATOR.md). Require portable Concurrent
 ## Normalized chat intake qualification (v0.16)
 
 See [Chat intake](CHAT-INTAKE.md). Portable ChatIntakeMetadataAndVisibility and ChatExplicitCommandsAndPriorityEnlistment exercise integrated local worker, 10k offscreen senders with no text work, bounded metadata, visible speech and replay, priority explicit enlistment/retirement, source scope and graceful drain. No actual OAuth, network event reception, unknown-identity opt-out or native game acceptance implied.
+
+## Automatic participation qualification (v0.17)
+
+[Participation](PARTICIPATION.md) supersedes earlier mandatory individual opt-in language. Test AutomaticParticipationAndRestrictions including pending/unknown retirement, crew-only, explicit resume and enemy-pool gating, with durable replay. Require native current-state selection and name removal proof for all actual pools, authorized provider notice, moderation and reliable inbox before live rollout.

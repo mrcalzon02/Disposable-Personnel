@@ -26,7 +26,8 @@ namespace DisposablePersonnel.Providers
     }
 
     // Decisions supplied by authenticated channel/consent/moderation policy.
-    // A normal chat message is not itself consent to tactical service.
+    // TacticalConsent is the effective operator/channel participation policy, not
+    // an individual opt-in requirement. Persisted viewer restrictions override it.
     public sealed class ChatPermissions
     {
         public bool RegistrationAllowed { get; }
@@ -107,7 +108,7 @@ namespace DisposablePersonnel.Providers
         private bool enabled;
         public int MetadataCacheCount=>metadata.Count;
         public int PendingSpeech=>speech.PendingCount;
-        public TwitchChatIntake(RegistryCoordinator registry,bool automaticRecruitment=false,
+        public TwitchChatIntake(RegistryCoordinator registry,bool automaticRecruitment=true,
             bool requireSayPrefix=false,int metadataCapacity=MaximumMetadataCache)
         {
             this.registry=registry??throw new ArgumentNullException(nameof(registry));
@@ -137,6 +138,15 @@ namespace DisposablePersonnel.Providers
             IReadOnlyList<VisibleSpeechActor> actors)
         {
             CheckTime(nowMs);
+            if(actors!=null&&actors.Count<=VisibleSpeechRouter.MaximumTargets)
+            {
+                var allowed=new List<VisibleSpeechActor>(actors.Count);
+                foreach(var actor in actors)
+                    if(actor==null||actor.Person.ChannelId!=registry.ChannelId||
+                        registry.ParticipationFor(actor.Person.ViewerId)!=ParticipationMode.Retired)
+                        allowed.Add(actor);
+                actors=allowed;
+            }
             return speech.ReplaceVisibility(sceneId,revision,nowMs,
                 enabled&&speechEnabled&&nowMs>=speechBlockedUntil,actors);
         }
@@ -163,6 +173,8 @@ namespace DisposablePersonnel.Providers
         private void AdmitMetadata(TwitchChatMetadata header,ChatPermissions access,long now,ChatIntakeResult result)
         {
             if(!automaticRecruitment||!access.RegistrationAllowed)return;
+            if(registry.ParticipationFor(header.ViewerId)==ParticipationMode.Retired)
+            {result.Metadata=MetadataDisposition.Rejected;return;}
             var index=registry.ReadIndex;
             var old=index?.Find(header.ViewerId);
             if(old!=null&&!old.Eligible){result.Metadata=MetadataDisposition.Rejected;return;}
@@ -190,7 +202,8 @@ namespace DisposablePersonnel.Providers
             var result=new ChatIntakeResult();
             if(access==null||!Valid(header,nowMs))return result;
             result.AcceptedHeader=true;
-            var target=access.SpeechAllowed&&nowMs>=speechBlockedUntil?
+            var target=access.SpeechAllowed&&nowMs>=speechBlockedUntil&&
+                registry.ParticipationFor(header.ViewerId)!=ParticipationMode.Retired?
                 speech.Match(registry.ChannelId,header.ViewerId,header.ObservedAtMs,nowMs):null;
             if(header.CommandCandidate)
             {
@@ -250,27 +263,27 @@ namespace DisposablePersonnel.Providers
             }
             else
             {
-                // Immediately stop pending speech for voluntary safety exits.
-                // Native policy must also exclude that speaker from later snapshots.
+                // These free self-restrictions work even before a roster row
+                // exists, and must not fail because a role quote went stale.
                 if(command=="!retire")speech.RemoveSpeaker(header.ViewerId);
-                // Unregistered/in-flight retirement still needs a durable opt-out
-                // tombstone at the authority layer before real provider rollout.
-                if(state==null){result.Command=ChatCommandDisposition.Retry;return;}
                 PreferenceAction action;
+                long expectedRevision=state?.Revision??0;
                 switch(command)
                 {
                     case "!reenlist":
                         if(!access.RegistrationAllowed){result.Command=ChatCommandDisposition.Rejected;return;}
-                        action=PreferenceAction.Reenlist;break;
-                    case "!retire":action=PreferenceAction.Retire;break;
-                    case "!crew":action=PreferenceAction.ChooseCrew;break;
-                    case "!combat off":action=PreferenceAction.DisallowTactical;break;
+                        action=PreferenceAction.ResumeCrew;expectedRevision=0;break;
+                    case "!retire":action=PreferenceAction.RetireAll;expectedRevision=0;break;
+                    case "!crew":action=PreferenceAction.CrewOnly;expectedRevision=0;break;
+                    case "!combat off":
+                        action=state==null?PreferenceAction.CrewOnly:PreferenceAction.DisallowTactical;break;
                     default:
                         if(!access.TacticalConsent){result.Command=ChatCommandDisposition.Rejected;return;}
+                        if(state==null){result.Command=ChatCommandDisposition.Retry;return;}
                         action=PreferenceAction.AllowTactical;break;
                 }
                 admission=registry.TrySubmit(new PreferenceCommand(registry.ChannelId,registry.ProfileId,
-                    header.ViewerId,operation,state.Revision,action),out ticket);
+                    header.ViewerId,operation,expectedRevision,action),out ticket);
             }
             result.Ticket=ticket;
             if(admission==CommandAdmission.Queued||admission==CommandAdmission.Coalesced)
@@ -305,9 +318,16 @@ namespace DisposablePersonnel.Providers
         public IReadOnlyList<VisibleSpeechMessage> Drain(long nowMs,int availableSlots)
         {
             CheckTime(nowMs);
-            return speech.Drain(nowMs,enabled&&nowMs>=speechBlockedUntil?availableSlots:0);
+            var drained=speech.Drain(nowMs,enabled&&nowMs>=speechBlockedUntil?availableSlots:0);
+            var allowed=new List<VisibleSpeechMessage>(drained.Count);
+            foreach(var message in drained)
+                if(registry.ParticipationFor(message.Target.ViewerId)==ParticipationMode.Retired)
+                    speech.RemoveSpeaker(message.Target.ViewerId);
+                else allowed.Add(message);
+            return allowed.AsReadOnly();
         }
         public bool CanPresent(VisibleSpeechMessage message,long nowMs)
-        {CheckTime(nowMs);return enabled&&nowMs>=speechBlockedUntil&&speech.CanPresent(message,nowMs);}
+        {CheckTime(nowMs);return enabled&&nowMs>=speechBlockedUntil&&message!=null&&
+            registry.ParticipationFor(message.Target.ViewerId)!=ParticipationMode.Retired&&speech.CanPresent(message,nowMs);}
     }
 }

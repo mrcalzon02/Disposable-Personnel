@@ -78,3 +78,7 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Normalized chat intake (v0.16)
 
 [Chat intake](docs/CHAT-INTAKE.md) connects validated synthetic Twitch metadata to bounded registration, priority free enlistment, revision-bound personnel commands and visible speech. Live OAuth/EventSub transport, durable opt-out and provider inbox, native presentation and actual game verification remain outstanding.
+
+### Automatic participation and voluntary restrictions (v0.17)
+
+[Participation policy](docs/PARTICIPATION.md): automatic eligible chatter recruitment, free crew-only/retirement, durable pre-registration ID-only restrictions, pending selection gates and optional enemy-pool eligibility. Native actor removal, actual enemy naming and live provider authorization remain outstanding.
