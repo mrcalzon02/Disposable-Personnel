@@ -52,7 +52,9 @@ internal static class RosterBrowserTests
                     catch(SqliteStoreException){denied=true;}
                     Check(denied,"Read-only store accepted write");
                 }
-                using(var browser=new RosterBrowser(files,roles))
+                // A finished import may retain an older index. Explicit
+                // refresh reads the database, not the cached import snapshot.
+                using(var browser=new RosterBrowser(files,roles,()=>job.ReadIndex))
                 {
                     browser.Open();Ready(browser);
                     Check(browser.View.Page.Rows.Count==RosterBrowser.PageSize&&browser.View.Page.TotalRegistered==2000,"Fixed page");

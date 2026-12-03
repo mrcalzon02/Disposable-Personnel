@@ -29,7 +29,8 @@ namespace DisposablePersonnel.Presentation
         private PersonnelReadIndex index, observedImport;
         private HrQueryWorker query;
         private Task<PersonnelReadIndex> loading;
-        private long expected;
+        private long expected, generation, loadGeneration;
+        private PersonnelReadIndex loadIndex;
         private HrCriteria criteria = new HrCriteria();
         private int offset;
         private bool open, disposed, refreshRequested;
@@ -48,9 +49,9 @@ namespace DisposablePersonnel.Presentation
         {
             if (disposed) throw new ObjectDisposedException(nameof(RosterBrowser));
             if (open) return;
-            open=true;
+            open=true; generation++;
             query=new HrQueryWorker(files.ChannelId,files.ProfileId);
-            index=null; observedImport=null; offset=0;
+            index=null; observedImport=importIndex?.Invoke(); offset=0;
             Refresh();
         }
 
@@ -58,22 +59,15 @@ namespace DisposablePersonnel.Presentation
         {
             if (!open) return;
             if (loading!=null) { refreshRequested=true; return; }
-            // Live imports publish committed immutable indexes. Reuse them, not
-            // another read of the file, while they are available.
-            var committed=importIndex?.Invoke();
-            if (Valid(committed))
-            {
-                observedImport=committed;
-                index=committed;
-                Submit();
-                return;
-            }
+            // An explicit refresh must read current committed storage, even
+            // when a completed import still exposes an older cached snapshot.
             BeginLoad();
         }
 
         private void BeginLoad()
         {
             refreshRequested=false;
+            loadGeneration=generation;loadIndex=index;
             View=new RosterBrowserView(RosterBrowserPhase.Loading);
             loading=Task.Run(()=>PersonnelRosterReader.Read(files,roles));
         }
@@ -118,14 +112,16 @@ namespace DisposablePersonnel.Presentation
                 var done=loading; loading=null;
                 if (done.Status==TaskStatus.RanToCompletion)
                 {
-                    if(open && (index==null || done.Result.JournalRevision>=index.JournalRevision))
+                    if(open && generation==loadGeneration && ReferenceEquals(index,loadIndex))
                     { index=done.Result; Submit(); }
                 }
                 else
                 {
                     var ignored=done.Exception;
-                    if(open && index==null)View=new RosterBrowserView(RosterBrowserPhase.Failed,error:"roster-read");
+                    if(open && generation==loadGeneration && ReferenceEquals(index,loadIndex))
+                        View=new RosterBrowserView(RosterBrowserPhase.Failed,error:"roster-read");
                 }
+                loadIndex=null;
                 if(open && refreshRequested)Refresh();
             }
             if (!open) return;
@@ -146,7 +142,7 @@ namespace DisposablePersonnel.Presentation
 
         public void Close()
         {
-            open=false;refreshRequested=false;query?.Dispose();query=null;index=null;observedImport=null;
+            open=false;generation++;refreshRequested=false;query?.Dispose();query=null;index=null;observedImport=null;
             View=new RosterBrowserView(RosterBrowserPhase.Closed);
         }
 
