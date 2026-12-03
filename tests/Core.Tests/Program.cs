@@ -1284,7 +1284,7 @@ internal static class Program
             OfflineImportPanelTests.ProcessingPanelFileFailure, RosterBrowserTests.Run,
             RosterBrowserTests.LiveSnapshotDuringImport, ReadOnlyPersonnelTests.Run, TwitchConnectionPanelTests.Run,
             MissionAssignmentStoreTests.Run, MissionAssignmentServiceTests.Run, SaveRevisionStoreTests.Run,
-            MissionSaveResumeTests.Run };
+            MissionSaveResumeTests.Run, NativeSaveCaptureTests.Run };
         int failed = 0;
         foreach (var test in cases)
         {

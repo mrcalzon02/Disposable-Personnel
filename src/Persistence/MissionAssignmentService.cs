@@ -40,6 +40,23 @@ namespace DisposablePersonnel.Persistence
             return Task.Run(() => Resolve(key, actualCloneRoleId, entry, cancellation), cancellation);
         }
 
+        // Call only after the native adapter verifies a complete written revision
+        // and its raid key. Observing part of a save does not authorize a binding.
+        public Task<MutationResult> RecordVerifiedSaveRevisionAsync(DeploymentKey key, string fingerprint,
+            CancellationToken cancellation = default)
+        {
+            return Task.Run(() =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (key == null || !OperationsDatabase.ValidId(key.SaveLineageId) ||
+                    !OperationsDatabase.ValidId(key.NativeMissionId) || !OperationsDatabase.ValidSaveFingerprint(fingerprint))
+                    return MutationResult.Rejected;
+
+                using (var store = files.OpenOperations())
+                    return store.RecordSaveRevision(fingerprint, key);
+            }, cancellation);
+        }
+
         // Supply the fingerprint of the exact complete native revision that
         // was successfully loaded. A load may only recover a recorded choice.
         public Task<DeploymentRecord> ResumeFromSaveRevisionAsync(string fingerprint, string actualCloneRoleId,
