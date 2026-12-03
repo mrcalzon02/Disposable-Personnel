@@ -44,6 +44,16 @@ namespace DisposablePersonnel.Persistence
                     store.RequireKind("personnel",channelId,profileId);
                     journal.InitializeDatabase(legacyJournalPath);
                 });
+                // Scope and schema were verified before changing journal mode.
+                // WAL permits concurrent HR reads and avoids rewriting the rollback
+                // journal on every bounded registration batch. Keep full durability.
+                var mode = (string)store.Scalar("PRAGMA journal_mode=WAL");
+                if (!string.Equals(mode,"wal",StringComparison.OrdinalIgnoreCase) &&
+                    mode != "delete" && mode != "truncate" && mode != "persist")
+                    throw new IOException("No supported durable personnel journal mode.");
+                store.Execute("PRAGMA synchronous=FULL");
+                if (!Equals(store.Scalar("PRAGMA synchronous"),2L))
+                    throw new IOException("Personnel commit durability unavailable.");
                 return journal;
             }
             catch

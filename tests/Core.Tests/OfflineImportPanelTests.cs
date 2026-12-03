@@ -37,7 +37,10 @@ internal static class OfflineImportPanelTests
                 try
                 {
                     Check(panel.TryStart(), "Import request was not accepted.");
+                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
                     var complete = WaitForTerminal(panel);
+                    Console.WriteLine("IMPORT_METRIC count=" + count + " elapsed_ms=" + elapsed.ElapsedMilliseconds +
+                        " peak_pending=" + complete.Status.PeakPending);
                     Check(complete.Status.Phase == ImportPhase.Completed && complete.Fraction == 1 &&
                         !complete.IsIndeterminate && complete.CanStart && !complete.CanCancel &&
                         complete.Status.Registration.Created == count && complete.Status.PeakPending <= 64 &&
