@@ -1,0 +1,29 @@
+# Local build / development
+bin/
+obj/
+.vs/
+TestResults/
+artifacts/
+*.user
+*.suo
+# Secrets / runtime state (never distribute)
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+*.pfx
+*.p12
+*.key
+*.pem
+*.token
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.log
+runtime-data/
+local-data/
+# Locally acquired proprietary game references
+game-references/

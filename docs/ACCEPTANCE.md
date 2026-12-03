@@ -1,0 +1,35 @@
+# Journey to 1.0 — acceptance and evidence
+
+No items are marked implemented by this design commit. Use one main branch. Before implementation checkpoint: record base commit, target files, planned test; after: exact commit, readback, automated result, headed evidence where applicable, unresolved capabilities. Preserve user-owned data and existing files.
+
+| Stage | Deliverable | Required evidence |
+|---|---|---|
+| 00 | Runtime discovery | Authorized stable/beta game versions, actual assembly and loader/MCM signatures, Options insertion points, mission identity/actor/camera hooks, redistributable runtime dependencies. No guessed patches. |
+| 01 | Load and native UI | Workshop-format package, MCM required item, automatic load and no companion; headed main/pause Options tabs, fallback, ordinary play with integration off. |
+| 02 | Secure connections | Password-masked entry, safe browser OAuth, vault compatibility, redaction, disconnect and reconnect tests; no live credentials in screenshots or artifacts. |
+| 03 | Twitch chat and recruitment | Real authorized test-channel event to eligible pool, free selection, manual override/retire, no viewer spam weighting. |
+| 04 | Native names and lifecycle | New mission gets assigned viewer; native preparation/HUD/actor name as supported; reload/floor change retains same identity; original template and saves unaffected. |
+| 05 | Native bubbles | Headed demonstration with synthetic authorized operative chat, second unrelated user excluded, moderation clear, lifecycle and emergency disable, no frame/turn disruption. |
+| 06 | Persistence and reporting | Extraction/death/abandonment tracked once; records survive restart, crash and backup recovery; anonymization. |
+| 07 | Embedded Streamlabs | Single URL, actual Streamlabs browser source preview/recording, sanitized widget data, stale/offline handling, no extra executable. |
+| 08 | Channel Points | Actual test redemption reserved then fulfilled only after successful game assignment; duplicate/reload/cancel/reconnect proof; noneligible channels still work. |
+| 09 | Optional Streamlabs events/credits | Verified endpoint/scopes, correct Twitch account mapping, debit/ambiguous response recovery; disabled safely if unavailable. |
+| 10 | Interventions | Allowlisted actions, bounds, receipts, safe rejection and suspension; independent result check. |
+| 11 | SDK/Imperium | Vanilla and optional integration install/test independently; no secret access. |
+| 12 | Optional Twitch panel | Developer-operated backend, verified viewer/channel auth, outbound relay, platform review and live test; core independent of it. |
+| 13 | Release qualification | Clean Workshop installation, automated stable/beta checks, headed evidence, compatibility report, GitHub release and Workshop readback. |
+
+## Required edge cases
+
+- Credentials: type, paste, tab switch, cancel, replace, restart, invalid token, auth timeout, revoke, unsupported vault; no plaintext in visible frames, MCM/config/save, HTTP responses, logs, exception traces or artifacts. Test with a fake canary only. Check stream-safe mode and provider user-code private handoff. Verify encrypted storage separately from masking.
+- Recruitment: no audience, duplicate events, same-name different IDs, renamed user, blocked bot, opt-out, queue saturation, source fairness, disconnect, crash after reserve/apply/verify/fulfill, repeated floor/resume and new mission. Use deterministic fixtures and at least one authorized real provider test.
+- Native identity: same viewer display across supported screens, stable archetype/attributes, no template mutation, fallback HUD, correct floor and actor lifetime.
+- Bubbles: disabled by default; active viewer vs other viewer, command and links suppressed, markup/control character injection, malformed unicode, moderation deletion and clear, rate flood, missing actor, hidden actor, death, extraction, camera movement/zoom, UI scale, pause, disconnect, floor transition, reload, instant hide. Check real-time fade and actor pooling. Capture headed proof; preview is not runtime evidence.
+- API and rewards: duplicate IDs, out-of-order messages, stale intents, unauthorized channel, revocation, refresh race, provider 429, broken network, uncertain debit; no blind duplicate charge or fulfillment. Optional monetized features remain disabled pending policy/provider checks.
+- Overlay: loopback only, invalid Host, unsupported routes/methods, no control plane, malicious names, stale data, game exit, port conflict and provider failure. Real Streamlabs capture, not only HTTP health response.
+- Compatibility: vanilla plus MCM, optional Imperial pack, stable/beta, missing hook/capability, no auth/network, no external host; core game always loads and plays. No artificial change to simulation tick.
+- Performance: compare disabled vs enabled under representative gameplay and burst chat; bound queue, allocations, per-frame presentation and network work. Visual/style diagnostics are not build blockers unless they prevent required workflow. Build/load/run failures and required integrations that cannot execute are release blockers.
+
+## Initial scope
+
+Start with Stage 00 and Stage 01, then prove secure auth + one new mission with native viewer name + optional filtered speech bubble. No live account changes, real payments, hosted deployment or Workshop publication until corresponding authorized test and review. No claim of implementation without evidence.

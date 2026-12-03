@@ -1,0 +1,41 @@
+# Disposable Personnel
+
+A standalone Twitch-connected Quasimorph mod, with optional Streamlabs integrations.
+
+*Your participation is voluntary. Your survival is optional.*
+
+## Project status
+
+Design baseline v0.3. No installable mod, production credentials, hosted service, or verified game hooks yet. The original test file is preserved.
+
+## Product contract
+
+- Steam Workshop subscription installs and automatically loads the mod; MCM is a required Workshop dependency.
+- Dedicated native **Options > Disposable Personnel** console, available in main and pause menus. MCM provides compatibility/fallback access, not a separate management application.
+- No companion executable, runtime installer, user-created developer app, public port, or manual server administration.
+- The game itself displays viewer-assigned operative names and optional moderated in-world speech bubbles. Streamlabs browser sources supplement rather than replace native presentation.
+- Fresh deployments recruit viewers automatically when enabled; an existing mission keeps its operative across floor transitions and reloads.
+- All secret entry uses password masking, and secrets never enter Git, Workshop assets, logs, saves, or public overlay state.
+- Vanilla play remains unaffected when integrations are disabled, unavailable, or incompatible.
+
+Read [design specification](docs/DESIGN.md) and [acceptance and development gates](docs/ACCEPTANCE.md). Main is the canonical branch. No release claims without readback and actual evidence.
+
+## Planned source layout
+
+```
+src/Mod/              bootstrap, game adapters, native UI, MCM
+src/Core/             recruitment, personnel, deployments, receipts
+src/Providers/        Twitch, optional Streamlabs and extension relay
+src/Security/         credential vault, moderation, authorization
+src/Presentation/     native HUD, world labels, speech bubbles
+src/WidgetHost/       read-only local Streamlabs feeds
+src/IntegrationSDK/   optional third-party mod contracts
+assets/              UI, widgets, themes, localization
+hosted/              optional developer-operated services
+integrations/         optional Imperium content pack
+workshop/            distribution metadata
+tests/               automated and headed acceptance
+docs/                design and evidence
+```
+
+These are planned boundaries, not existing implementations. Game references must be acquired from an authorized local installation, not committed as proprietary binaries.
