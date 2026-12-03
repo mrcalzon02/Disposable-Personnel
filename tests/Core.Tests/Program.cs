@@ -838,9 +838,135 @@ internal static class Program
         finally { System.IO.Directory.Delete(dir,true); }
     }
 
+    private static RegistryWorkerStatus AwaitRegistry(RegistryCoordinator worker,Func<RegistryWorkerStatus,bool> predicate)
+    {
+        bool ready=System.Threading.SpinWait.SpinUntil(()=>predicate(worker.Status)||
+            worker.Status.Phase==RegistryWorkerPhase.Failed,TimeSpan.FromSeconds(20));
+        Check(ready,"Registry worker timeout");
+        Check(worker.Status.Phase!=RegistryWorkerPhase.Failed,"Registry worker failed");
+        return worker.Status;
+    }
+
+    private static RegistryCommandResult AwaitCommand(RegistryCommandTicket ticket)
+    {
+        Check(System.Threading.SpinWait.SpinUntil(()=>ticket.Result.Terminal,TimeSpan.FromSeconds(20)),"Command timeout");
+        return ticket.Result;
+    }
+
+    private static void ConcurrentRegistryCommandsAndRegistration()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        RegistryCoordinator worker=null;
+        try
+        {
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                store.ApplyBatch(new[]{Person("alden")},Catalog(),new Random(2));
+            worker=RegistryCoordinator.Start(path,"fixture-channel","profile-A",Catalog(),128,16,8,7);
+            Check(worker.SetRegistrationPaused(true),"Pause routine registration");
+            AwaitRegistry(worker,s=>s.Phase==RegistryWorkerPhase.Running&&s.RegistrationPaused);
+            Check(worker.ReadIndex.Find("alden")!=null,"Opened committed snapshot");
+            for(int i=0;i<127;i++)
+                Check(worker.TryRegister(Person("background-"+i))==RegistrationAdmission.Queued,"Paused admission");
+            Check(worker.TryRegister(Person("alden",alias:"Ordinary chat"))==RegistrationAdmission.Queued,"Old chat queued");
+            Check(worker.TryRegister(Person("overflow"))==RegistrationAdmission.Full,"Routine capacity");
+            Check(worker.TryRegister(Person("background-0"))==RegistrationAdmission.Coalesced,"Routine duplicate");
+            RegistryCommandTicket ticket;
+            Check(worker.TrySubmit(Pref("alden","paid-disabled",1,PreferenceAction.VerifiedTransfer,
+                "bot.fixture","receipt",100,100),out ticket)==CommandAdmission.Rejected&&ticket==null,"Paid path disabled");
+            var command=Pref("alden","retire-live",1,PreferenceAction.Retire);
+            Check(worker.TrySubmit(command,out ticket)==CommandAdmission.Queued,"Separate command lane");
+            var retired=AwaitCommand(ticket);
+            Check(retired.Phase==CommandPhase.Completed&&retired.Outcome==PreferenceOutcome.Applied&&
+                !retired.Current.Person.Eligible&&retired.Current.Revision==2,"Retirement processed");
+            var paused=AwaitRegistry(worker,s=>s.CommandsCompleted==1&&s.Registration.Pending==128);
+            Check(paused.Registration.Processed==0&&paused.RegistrationPaused,"Command completed while registration paused/full");
+            Check(worker.TrySubmit(command,out ticket)==CommandAdmission.Queued,"Replay admitted");
+            Check(AwaitCommand(ticket).Outcome==PreferenceOutcome.Duplicate,"Journal dedup");
+            Check(worker.SetRegistrationPaused(false),"Resume");
+            AwaitRegistry(worker,s=>s.Registration.Processed==128&&s.Registration.Pending==0);
+            worker.RequestStop();
+            Check(worker.TryRegister(Person("late"))==RegistrationAdmission.Closed,"Stop closes admission");
+            Check(worker.TrySubmit(Pref("alden","late",2,PreferenceAction.Reenlist),out ticket)==CommandAdmission.Closed,"Stop closes commands");
+            Check(worker.Completion.GetAwaiter().GetResult()==RegistryWorkerPhase.Stopped,"Graceful stop");
+            Check(worker.Status.Registration.Created==127&&worker.Status.Registration.Rejected==1&&
+                worker.Status.PeakRegistrationPending==128&&worker.ReadIndex.Count==128,"No retired reactivation or duplicate spawn");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(!store.Find("alden").Eligible&&store.FindPreference("alden").Revision==2&&
+                    store.ApplyPreference(command)==PreferenceOutcome.Duplicate,"Retirement durable");
+        }
+        finally
+        {
+            if(worker!=null){worker.RequestStop();worker.Completion.GetAwaiter().GetResult();}
+            System.IO.Directory.Delete(dir,true);
+        }
+    }
+
+    private static void RegistryCoordinatorBurstAndDrain()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        RegistryCoordinator worker=null;
+        try
+        {
+            worker=RegistryCoordinator.Start(path,"fixture-channel","profile-A",Catalog(),128,32,16,41);
+            for(int i=0;i<2000;i++)
+            {
+                var person=Person("burst-"+i);
+                RegistrationAdmission result=RegistrationAdmission.Full;
+                Check(System.Threading.SpinWait.SpinUntil(()=>{
+                    result=worker.TryRegister(person);
+                    return result!=RegistrationAdmission.Full;
+                },TimeSpan.FromSeconds(20)),"Burst admission timeout");
+                Check(result==RegistrationAdmission.Queued,"Burst admitted");
+            }
+            worker.RequestStop();
+            Check(worker.Completion.GetAwaiter().GetResult()==RegistryWorkerPhase.Stopped,"Drain completed");
+            var status=worker.Status;
+            Check(status.Registration.Processed==2000&&status.Registration.Created==2000&&
+                status.Registration.Pending==0&&status.PeakRegistrationPending<=128,"Bounded burst persisted");
+            Check(worker.ReadIndex.Count==2000&&worker.ReadIndex.JournalRevision==status.CommittedRevision,"Final index");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==2000,"No records lost during orderly drain");
+        }
+        finally
+        {
+            if(worker!=null){worker.RequestStop();worker.Completion.GetAwaiter().GetResult();}
+            System.IO.Directory.Delete(dir,true);
+        }
+    }
+
+    private static void RegistryCoordinatorScopeFailure()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        RegistryCoordinator worker=null;
+        try
+        {
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                store.ApplyBatch(new[]{Person("original")},Catalog(),new Random(1));
+            worker=RegistryCoordinator.Start(path,"fixture-channel","profile-B",Catalog(),8,4,4,5);
+            RegistryCommandTicket ticket;
+            var admission=worker.TrySubmit(Pref("original","wrong-scope",1,PreferenceAction.Retire,profile:"profile-B"),out ticket);
+            Check(worker.Completion.GetAwaiter().GetResult()==RegistryWorkerPhase.Failed&&
+                worker.Status.ErrorCode=="registry-open","Wrong scope fails closed");
+            if(admission==CommandAdmission.Queued)
+                Check(ticket.Result.Phase==CommandPhase.NotExecuted,"Accepted queued command explicitly not executed");
+            else Check(admission==CommandAdmission.Closed,"Closed before admission");
+            Check(worker.TryRegister(Person("new"))==RegistrationAdmission.Closed&&worker.ReadIndex==null,"No fake state");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==1&&store.Find("original").Eligible,"Original registry preserved");
+        }
+        finally
+        {
+            if(worker!=null){worker.RequestStop();worker.Completion.GetAwaiter().GetResult();}
+            System.IO.Directory.Delete(dir,true);
+        }
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure };
         int failed = 0;
         foreach (var test in cases)
         {

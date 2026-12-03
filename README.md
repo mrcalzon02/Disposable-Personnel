@@ -70,3 +70,7 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Durable preferences (v0.14)
 
 [Personnel preferences](docs/PERSONNEL-PREFERENCES.md) adds journaled free role/consent/retirement actions and verified-transfer receipt replay, with revisions in HR snapshots. No actual provider debit or game integration; global settlement, reliable worker dispatch and native controls remain pending.
+
+### Continuous registry worker (v0.15)
+
+[Registry coordinator](docs/REGISTRY-COORDINATOR.md): one background journal owner, independently bounded registration and free preference lanes, registration pause/resume, operation tickets, graceful drain and committed snapshots. Pending queues are not durable; paid provider settlement and native/provider integration remain outstanding.

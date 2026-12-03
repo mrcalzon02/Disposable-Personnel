@@ -75,3 +75,7 @@ See [HR query](HR-QUERY.md). Portable IndexedHrSearchAndPaging and HrWhileImport
 ## Durable preference qualification (v0.14)
 
 See [Personnel preferences](PERSONNEL-PREFERENCES.md). Synthetic DurablePersonnelPreferences and PreferenceJournalInterruptedFrame exercise applied receipt replay, revision-bound role and consent changes, inactive records, legacy/extended frames and incomplete-frame recovery. No actual provider debit, global receipt settlement or native UI acceptance implied.
+
+## Continuous registry qualification (v0.15)
+
+See [registry coordinator](REGISTRY-COORDINATOR.md). Require portable ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain and RegistryCoordinatorScopeFailure evidence: separate command capacity under full paused ordinary queue, retirement replay, bounded 2k burst, graceful drain, scope failure and preservation. No paid provider or native acceptance inferred.

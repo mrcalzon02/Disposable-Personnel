@@ -132,3 +132,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.14: durable preferences
 
 [Personnel preferences](PERSONNEL-PREFERENCES.md) extends W04 with revision-bound explicit commands in the registry journal, applied receipt replay and immutable HR preference revisions. Legacy frames read; older readers fail closed on extended frames. Live coordinator, cross-profile provider settlement, unresolved receipt ledger, consent/moderation authorization and native UI remain separate gates.
+
+## v0.15: continuous registry coordinator
+
+[Registry coordinator](REGISTRY-COORDINATOR.md) advances W04: background journal owner, independent bounded free command lane, fair batch scheduling, pause/resume, nonblocking drain and explicit failure states. The finite importer must not share the same file concurrently. Provider authorization, durable critical inbox, paid settlement and actual game integration remain separate gates.
