@@ -54,3 +54,7 @@ Roadmap: after core native naming and bubbles, add optional deck in a staged imp
 ## Ambient interaction scope and useful facilities (v0.7)
 
 Owner prefers simple contextual interactions. Default ambient movement remains idle, wander, sit, work and return-to-station. Keep actor-bound optional chat bubbles, click-to-inspect and explicit boss commendations; optional static rank insignia may be used. Do not add scripted arrivals on registration/raids, deployment processions, memorial crowds, coordinated celebrations, automatic reactions to every event or default emote commands. Use existing native animation assets only if supported. Additional facilities should provide practical shared registry/report/vote/requisition views, not simulated departments or another actor population. See [engagement specification](ENGAGEMENT.md) for staged facility roles, career records and acceptance. All deck NPCs remain subject to the same 50-actor ceiling.
+
+## Service branches and local roster (v0.9)
+
+See [offline recruitment and simulation](OFFLINE-RECRUITMENT.md). Random initial crew/clone/bot service classification affects supported visual representation, never extra actor allocations. Use one shared 50-slot population. Optional local names supply the deck when configured; HR can filter by source and role. Preserve preference on missing asset and use generic crew visual fallback, never invent a bot/clone or create fake Twitch activity.

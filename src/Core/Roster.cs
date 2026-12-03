@@ -20,13 +20,26 @@ namespace DisposablePersonnel.Core
         public string ViewerId { get; }
         public string Alias { get; }
         public bool Eligible { get; }
-        public PersonnelEntry(string channelId, string viewerId, string alias, bool eligible)
+        public string ServiceRoleId { get; }
+        public PersonnelSource Source { get; }
+        public bool TacticalAllowed { get; }
+        public PersonnelEntry(string channelId, string viewerId, string alias, bool eligible,
+            string serviceRoleId = null, PersonnelSource source = PersonnelSource.Twitch, bool tacticalAllowed = false)
         {
             ChannelId = Guard.Id(channelId, nameof(channelId));
             ViewerId = Guard.Id(viewerId, nameof(viewerId));
             Alias = Guard.Id(alias, nameof(alias));
             Eligible = eligible;
+            if (!Enum.IsDefined(typeof(PersonnelSource), source)) throw new ArgumentOutOfRangeException(nameof(source));
+            if (ViewerId.StartsWith(OfflineNames.IdPrefix, StringComparison.OrdinalIgnoreCase) != (source == PersonnelSource.Offline))
+                throw new ArgumentException("Offline identities must use reserved namespace.", nameof(viewerId));
+            ServiceRoleId = serviceRoleId == null ? null : Guard.Id(serviceRoleId, nameof(serviceRoleId));
+            Source = source;
+            TacticalAllowed = tacticalAllowed;
         }
+
+        public PersonnelEntry WithServiceRole(string roleId) =>
+            new PersonnelEntry(ChannelId, ViewerId, Alias, Eligible, Guard.Id(roleId, nameof(roleId)), Source, TacticalAllowed);
     }
 
     public enum RosterFilter { All, Eligible, Aboard, Elsewhere }
@@ -74,7 +87,7 @@ namespace DisposablePersonnel.Core
             rows = list.AsReadOnly();
         }
 
-        public RosterPage Query(string search, RosterFilter filter, int offset, int pageSize, CrewVisit visit = null)
+        public RosterPage Query(string search, RosterFilter filter, int offset, int pageSize, CrewVisit visit = null, string serviceRoleId = null, PersonnelSource? source = null)
         {
             if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
             if (pageSize < 1 || pageSize > MaximumPageSize) throw new ArgumentOutOfRangeException(nameof(pageSize));
@@ -88,6 +101,8 @@ namespace DisposablePersonnel.Core
             foreach (var person in rows)
             {
                 if (!string.IsNullOrEmpty(search) && person.Alias.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (serviceRoleId != null && !StringComparer.Ordinal.Equals(person.ServiceRoleId, serviceRoleId)) continue;
+                if (source.HasValue && person.Source != source.Value) continue;
                 if (filter == RosterFilter.Eligible && !person.Eligible) continue;
                 if (filter == RosterFilter.Aboard && !aboard.Contains(person.ViewerId)) continue;
                 if (filter == RosterFilter.Elsewhere && aboard.Contains(person.ViewerId)) continue;

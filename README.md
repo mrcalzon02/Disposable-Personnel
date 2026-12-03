@@ -46,3 +46,7 @@ These are planned boundaries, not existing implementations. Game references must
 ## Portable foundation
 
 Initial code under `src/Core` models crew sampling, roster paging, deployment receipts and supply-lot conservation. It is not wired to Quasimorph, providers or durable persistence. Run the synthetic harness with `dotnet run --project tests/Core.Tests/Core.Tests.csproj -c Release`; inspect the actual CI result for the commit rather than assume it passed. The `netstandard2.0` game-core target is provisional. `tools/Inspect-GameRuntime.ps1` inventories authorized local runtime assemblies read-only; the actual native hook matrix is still required.
+
+### Offline and service-role foundation (v0.9)
+
+Portable models now include service-role catalog/preferences, exact clone/bot eligibility checks, local name-file parsing, source fallback and offline probability scheduling. These are reference models only; the live game adapter, on-disk import, persistent role/receipt journals, actual loyalty transactions and native intervention execution are not yet implemented. See [offline specification](docs/OFFLINE-RECRUITMENT.md) and [example name file](config/offline-names.example.txt).

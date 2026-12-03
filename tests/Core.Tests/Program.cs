@@ -16,7 +16,7 @@ internal static class Program
         throw new Exception("Expected " + typeof(T).Name);
     }
     private static PersonnelEntry Person(string id, bool eligible = true, string alias = null, string channel = "fixture-channel") =>
-        new PersonnelEntry(channel, id, alias ?? id, eligible);
+        new PersonnelEntry(channel, id, alias ?? id, eligible, tacticalAllowed: true);
     private static RosterSnapshot Roster(int count, int ineligibleEvery = 0) =>
         new RosterSnapshot("fixture-channel", Enumerable.Range(0, count).Select(i =>
             Person("id-" + i, ineligibleEvery == 0 || i % ineligibleEvery != 0, "Crew " + i.ToString("D5"))));
@@ -89,13 +89,13 @@ internal static class Program
         var second = new DeploymentKey("save-B", "mission-4");
         var third = new DeploymentKey("save-A", "mission-5");
         var a = Person("alden");
-        Check(ledger.RecordAssignment(first, a) == MutationResult.Applied, "New assignment");
-        Check(ledger.RecordAssignment(new DeploymentKey("save-A", "mission-4"), Person("alden", alias: "Renamed")) == MutationResult.Duplicate, "Resume or rename");
-        Check(ledger.RecordAssignment(first, Person("different")) == MutationResult.Conflict, "Name reroll");
-        Check(ledger.RecordAssignment(second, Person("alden", channel: "foreign")) == MutationResult.Rejected, "Wrong channel");
-        Check(ledger.RecordAssignment(second, a) == MutationResult.Applied, "Separate save");
-        Check(ledger.RecordAssignment(third, Person("retired", false)) == MutationResult.Rejected, "Ineligible");
-        Check(ledger.RecordAssignment(third, a) == MutationResult.Applied, "New mission");
+        Check(Assign(ledger, first, a) == MutationResult.Applied, "New assignment");
+        Check(Assign(ledger, new DeploymentKey("save-A", "mission-4"), Person("alden", alias: "Renamed")) == MutationResult.Duplicate, "Resume or rename");
+        Check(Assign(ledger, first, Person("different")) == MutationResult.Conflict, "Name reroll");
+        Check(Assign(ledger, second, Person("alden", channel: "foreign")) == MutationResult.Rejected, "Wrong channel");
+        Check(Assign(ledger, second, a) == MutationResult.Applied, "Separate save");
+        Check(Assign(ledger, third, Person("retired", false)) == MutationResult.Rejected, "Ineligible");
+        Check(Assign(ledger, third, a) == MutationResult.Applied, "New mission");
         var extraction = new MissionResult(MissionOutcome.Extracted, 27, 100);
         Check(ledger.RecordResult(first, extraction) == MutationResult.Applied, "Finish");
         Check(ledger.RecordResult(first, new MissionResult(MissionOutcome.Extracted, 27, 100)) == MutationResult.Duplicate, "Duplicate finish");
@@ -189,9 +189,88 @@ internal static class Program
         Check(new OfflineSimulation("save-A", "mission-4", defaults).Evaluate(10, false, true, null, null).Decision == SimulationDecision.Inactive, "Default disabled");
     }
 
+    private static ServiceRoleCatalog Catalog() => new ServiceRoleCatalog(new[]
+    {
+        new ServiceRole("crew", "Crewman", ServiceBranch.Crew, true, true, false),
+        new ServiceRole("clone.fixture", "Synthetic clone A", ServiceBranch.Clone, true, true, true),
+        new ServiceRole("clone.other", "Synthetic clone B", ServiceBranch.Clone, true, false, true),
+        new ServiceRole("bot.fixture", "Synthetic bot", ServiceBranch.Bot, true, true, true),
+        new ServiceRole("bot.missing", "Unavailable bot", ServiceBranch.Bot, false, false, false)
+    });
+
+    private static MutationResult Assign(DeploymentLedger ledger, DeploymentKey key, PersonnelEntry person) =>
+        ledger.RecordAssignment(key, person.WithServiceRole("clone.fixture"), Catalog(), "clone.fixture");
+
+    private static void ServiceRolePreferences()
+    {
+        var catalog = Catalog();
+        var prefs = new ServicePreferences("fixture-channel");
+        var person = Person("alden");
+        var first = prefs.Enlist(person,catalog,new Random(4));
+        Check(catalog.Find(first.ServiceRoleId).Available, "Initial role");
+        Check(prefs.Enlist(Person("alden",alias:"Renamed"),catalog,new Random(9)).ServiceRoleId == first.ServiceRoleId, "No reroll");
+        var noncombat = new PersonnelEntry("fixture-channel","noncombat","Noncombat",true);
+        Check(prefs.Enlist(noncombat,catalog,new Random(2)).ServiceRoleId == "crew", "Consent");
+        prefs.ChooseCrew(person);
+        long quote = prefs.Find("alden").Revision;
+        Check(!prefs.CanRequestTransfer(person,catalog,quote,"bot.missing"), "Unavailable role");
+        Check(!prefs.CanRequestTransfer(person,catalog,quote,"crew"), "No paid no-op");
+        Check(prefs.CanRequestTransfer(person,catalog,quote,"bot.fixture"), "Specific swap");
+        Check(prefs.RecordVerifiedTransfer(person,catalog,"loyalty","r1",quote,"bot.fixture",0) == MutationResult.Rejected, "Invalid credits");
+        Check(prefs.RecordVerifiedTransfer(person,catalog,"loyalty","r1",quote,"bot.fixture",100) == MutationResult.Applied, "Verified swap");
+        Check(prefs.RecordVerifiedTransfer(person,catalog,"loyalty","r1",quote,"bot.fixture",100) == MutationResult.Duplicate, "Repeat receipt");
+        Check(prefs.RecordVerifiedTransfer(person,catalog,"loyalty","r1",quote,"clone.fixture",100) == MutationResult.Conflict, "Receipt conflict");
+        var bot = prefs.Enlist(person,catalog,new Random(1));
+        Check(catalog.CanBindTactical(bot,"bot.fixture",ServiceBranch.Bot), "Matching bot");
+        Check(!catalog.CanBindTactical(bot,"clone.fixture",ServiceBranch.Clone), "No bot as clone");
+        var ledger = new DeploymentLedger("fixture-channel");
+        Check(ledger.RecordAssignment(new DeploymentKey("save","mission"),bot,catalog,"clone.fixture") == MutationResult.Rejected, "Exact clone only");
+        Check(ledger.RecordAssignment(new DeploymentKey("save","other"),noncombat.WithServiceRole("clone.fixture"),catalog,"clone.fixture") == MutationResult.Rejected, "No consent bypass");
+        Check(catalog.DeckRepresentation(person.WithServiceRole("clone.other")).Id == "crew", "Visual fallback");
+        Check(prefs.ChooseCrew(person) == MutationResult.Applied, "Free crew exit");
+        Check(prefs.RecordVerifiedTransfer(person,catalog,"loyalty","r2",quote,"clone.fixture",100) == MutationResult.Rejected, "Stale quote despite same role");
+        Check(prefs.RecordVerifiedTransfer(person,catalog,"loyalty","r1",quote,"bot.fixture",100) == MutationResult.Duplicate && prefs.Find("alden").RoleId == "crew", "Old receipt cannot undo exit");
+        var branches = new HashSet<ServiceBranch>();
+        var random = new Random(87);
+        for (int i=0;i<200;i++) branches.Add(catalog.DrawInitial(random,true).Branch);
+        Check(branches.Count == 3, "All available branches");
+    }
+
+    private static void OfflineNameSources()
+    {
+        var parsed = OfflineNames.Parse("fixture-channel","\uFEFF# roster\r\nAlden\n  alden  \nRustbucket\n<bad>\n\nCaf\u00e9\nCafe\u0301\nname\u202e",true);
+        Check(parsed.Entries.Count == 3 && parsed.DuplicateCount == 2 && parsed.InvalidLines.SequenceEqual(new[] {5,9}), "Parse and reject markup/bidi");
+        var again = OfflineNames.Parse("fixture-channel","ALDEN\nRustbucket\nCaf\u00e9",true);
+        Check(parsed.Entries.Select(p=>p.ViewerId).SequenceEqual(again.Entries.Select(p=>p.ViewerId)), "Stable normalized IDs");
+        Check(parsed.Entries.All(p=>p.Source == PersonnelSource.Offline && p.TacticalAllowed), "Offline source");
+        Throws<ArgumentException>(()=>new PersonnelEntry("fixture-channel",parsed.Entries[0].ViewerId,"Fake",true));
+        Throws<ArgumentException>(()=>OfflineNames.Parse("fixture-channel",new string('x',OfflineNames.MaximumCharacters+1),true));
+        Check(OfflineNames.Parse("fixture-channel","# empty\n\n",true).Entries.Count==0, "Empty list");
+        var large = OfflineNames.Parse("fixture-channel",string.Join("\n",Enumerable.Range(0,10000).Select(i=>"Name "+i)),true);
+        Check(large.Entries.Count == 10000, "Large local roster");
+        Check(CrewVisit.Create(new RosterSnapshot("fixture-channel",large.Entries),"offline-visit",50,new Random(5)).Slots.Count==50, "Offline cap");
+        var catalog = Catalog();
+        var prefs = new ServicePreferences("fixture-channel");
+        var local = parsed.Entries[0];
+        Check(prefs.SetOfflineRole(local,catalog,"clone.fixture")==MutationResult.Applied,"Local free role");
+        local = prefs.Enlist(local,catalog,new Random(2));
+        long revision = prefs.Find(local.ViewerId).Revision;
+        Check(!prefs.CanRequestTransfer(local,catalog,revision,"bot.fixture"), "Offline no loyalty");
+        Check(prefs.RecordVerifiedTransfer(local,catalog,"loyalty","local",revision,"bot.fixture",100)==MutationResult.Rejected,"Offline receipt rejected");
+        var live = Person("live",alias:local.Alias).WithServiceRole("bot.fixture");
+        var combined = new RosterSnapshot("fixture-channel",new[]{live,local});
+        Check(combined.Entries.Count==2,"Same alias different identities");
+        Check(RecruitmentPool.Select(combined,RecruitmentSourceMode.AutomaticFallback,true).Entries.Single().Source==PersonnelSource.Twitch,"Live priority");
+        Check(RecruitmentPool.Select(combined,RecruitmentSourceMode.AutomaticFallback,false).Entries.Single().Source==PersonnelSource.Offline,"Disconnected fallback");
+        Check(RecruitmentPool.Select(combined,RecruitmentSourceMode.LiveOnly,false).Entries.Count==0,"Live only");
+        Check(RecruitmentPool.Select(combined,RecruitmentSourceMode.OfflineOnly,true).Entries.Single().Source==PersonnelSource.Offline,"Offline only");
+        Check(RecruitmentPool.Select(combined,RecruitmentSourceMode.AutomaticFallback,true,catalog,"clone.fixture",ServiceBranch.Clone).Entries.Single().Source==PersonnelSource.Offline,"Fallback after exact role filter");
+        Check(combined.Query("",RosterFilter.All,0,100,serviceRoleId:"clone.fixture",source:PersonnelSource.Offline).Rows.Single().ViewerId==local.ViewerId,"HR role and source");
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources };
         int failed = 0;
         foreach (var test in cases)
         {

@@ -55,3 +55,7 @@ Physical elevator arrival and exit to exact prior ship screen. Boss controlled d
 Deployment preparation: assigned alias / verified pending or confirmed state. Mission HUD: small optional name and counters, actor-bound speech if enabled. Supply container: quantum tether status, stock-backed receipt and recall eligibility. End report: verified mission outcome, career changes, issue/expended/reclaimed/unresolved quantities. No duplicate normal extraction credit.
 
 Streamlabs composite: transparent single browser source, compact name, optional counters, brief deployment/after-action cards, contextual vote and receipt, optional end-of-shift summary. Native game features work without it. Advanced individual read-only sources optional. Preview is labeled synthetic. No secret or raw chat export.
+
+## Offline and service roles
+
+Recruitment: source Live only / Offline only / Automatic fallback; file status/open folder/reload; branch/type and consent, current preference, specific transfer cost, free return to crew/retire. HR source and role columns/filters. Interventions > Offline Simulation: independent master, check interval, per-event toggle and probability, remaining no-event percentage, last decision, reset preset. Disable while Twitch enabled; no provider identities or loyalty charges from simulated requests. All screens are proposed, not native implementation.

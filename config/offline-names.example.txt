@@ -1,0 +1,7 @@
+# Copy to offline-names.txt in the mod's user configuration directory.
+# One name per line; blank lines and comments are ignored.
+Alden
+Rustbucket
+Cogsworth
+Ironbeard
+Quartermaster

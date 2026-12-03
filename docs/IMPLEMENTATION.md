@@ -110,3 +110,5 @@ For each work package record base commit, files, test and observed result; after
 ## v0.9 extension
 
 [Offline recruitment and simulation](OFFLINE-RECRUITMENT.md) specifies additional role/source and offline simulation work in W01/W04/W06/W09/W10/W12/W14. The portable OfflineSimulation scheduler implements deterministic single-check categorical probability, toggles and safety gates. Native role catalog, file I/O, durable no-reroll journal, provider settlement and real dispatcher remain separate implementation gates.
+
+Portable service-role and offline-source reference models: ServiceRoles.cs, OfflineNames.cs, updated Roster and DeploymentLedger. The initial role draws once per identity with consent; transfers use revision-bound verified receipts; offline IDs are reserved and do not enter loyalty. Exact native role checks and fallback source selection precede assignment; HR can filter roles/sources. File parser only, not live disk integration; bot eligibility is modeled but support actor binding remains native work. CI exercises synthetic fixtures, not real provider or game behavior.

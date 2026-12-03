@@ -61,23 +61,27 @@ namespace DisposablePersonnel.Core
     {
         private sealed class Entry
         {
-            internal readonly string ViewerId;
+            internal readonly string ViewerId, RoleId;
             internal MissionResult Result;
-            internal Entry(string viewerId) { ViewerId = viewerId; }
+            internal Entry(string viewerId, string roleId) { ViewerId = viewerId; RoleId = roleId; }
         }
         private readonly Dictionary<DeploymentKey, Entry> entries = new Dictionary<DeploymentKey, Entry>();
         public string ChannelId { get; }
         public DeploymentLedger(string channelId) { ChannelId = Guard.Id(channelId, nameof(channelId)); }
 
-        public MutationResult RecordAssignment(DeploymentKey key, PersonnelEntry person)
+        public MutationResult RecordAssignment(DeploymentKey key, PersonnelEntry person,
+            ServiceRoleCatalog catalog, string actualCloneRoleId)
         {
             if (key == null) throw new ArgumentNullException(nameof(key));
             if (person == null || !StringComparer.Ordinal.Equals(ChannelId, person.ChannelId)) return MutationResult.Rejected;
             Entry old;
             if (entries.TryGetValue(key, out old))
-                return StringComparer.Ordinal.Equals(old.ViewerId, person.ViewerId) ? MutationResult.Duplicate : MutationResult.Conflict;
-            if (!person.Eligible) return MutationResult.Rejected;
-            entries.Add(key, new Entry(person.ViewerId));
+                return StringComparer.Ordinal.Equals(old.ViewerId, person.ViewerId) &&
+                    StringComparer.Ordinal.Equals(old.RoleId, actualCloneRoleId) ? MutationResult.Duplicate : MutationResult.Conflict;
+            // Primary player clone only. Bot support uses a separate native binding receipt.
+            if (catalog == null || !catalog.CanBindTactical(person, actualCloneRoleId, ServiceBranch.Clone))
+                return MutationResult.Rejected;
+            entries.Add(key, new Entry(person.ViewerId, actualCloneRoleId));
             return MutationResult.Applied;
         }
 
