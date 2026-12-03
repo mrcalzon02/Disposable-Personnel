@@ -13,7 +13,7 @@ internal static class MissionProbe
     private static readonly (string Name, string[] Methods, string[] Fields)[] Candidates =
     {
         ("IModContext", new[] { "get_State", "get_ModContentPath" }, Array.Empty<string>()),
-        ("ModHookType", Array.Empty<string>(), new[] { "MainMenuStarted", "SpaceStarted", "DungeonStarted", "DungeonFinished", "DungeonUpdateAfterGameLoop", "BeforeSave", "AfterSaveLoaded", "AfterDungeonLoaded", "AfterSpaceLoaded" }),
+        ("ModHookType", Array.Empty<string>(), new[] { "MainMenuStarted", "SpaceStarted", "DungeonStarted", "DungeonFinished", "DungeonUpdateAfterGameLoop", "BeforeSave", "BeforeSaveLoaded", "BeforeDungeonLoaded", "BeforeSpaceLoaded", "AfterSaveLoaded", "AfterDungeonLoaded", "AfterSpaceLoaded" }),
         ("SpaceGameMode", new[] { "StartMission", "PrepareRaidScreenOnStartRaid" }, Array.Empty<string>()),
         ("SpaceModeFinishedData", Array.Empty<string>(), new[] { "locationId", "mercProfileId", "ReversedMission" }),
         ("GameModeStateMachine", new[] { "SpaceModeFinished", "ProcessStartGame", "LoadLastSave", "GoToNextLocation", "RunDungeon", "DungeonFinished" }, Array.Empty<string>()),
@@ -22,8 +22,10 @@ internal static class MissionProbe
         ("DungeonFinishedData", Array.Empty<string>(), new[] { "Reason", "DeathReason", "To", "TransitionType" }),
         ("GameFinishedReason", Array.Empty<string>(), new[] { "PlayerDead", "FinishReached", "LeaveStation", "LoadLastSave", "MoveNextLocation", "MissionFinished", "ExitToMainMenu", "GameOver" }),
         ("MissionSystem", new[] { "ProcessFinishedDungeonData" }, Array.Empty<string>()),
-        ("SaveManager", new[] { "LoadGame", "SaveGame", "LoadMetadata", "LoadDungeon", "RemoveSlotSave", "RemoveAllDungeonSaves", "IsDungeonExist" }, Array.Empty<string>()),
-        ("SavedGameMetadata", new[] { "Serialize", "Deserialize", "get_Played", "get_LastSaved" }, new[] { "Slot", "_playedTicks", "_lastSavedDate", "_sessionStartTime" }),
+        ("SaveManager", new[] { "LoadGame", "SaveGame", "LoadMetadata", "LoadDungeon", "LoadSpace", "RemoveSlotSave", "RemoveAllDungeonSaves", "IsDungeonExist" }, Array.Empty<string>()),
+        ("FileManager", new[] { "SaveFile", "LoadFile", "LoadTextFile" }, Array.Empty<string>()),
+        ("ELoadResult", Array.Empty<string>(), new[] { "Success", "DungeonFileNotExists" }),
+        ("SavedGameMetadata", new[] { "Serialize", "Deserialize", "get_Played", "get_LastSaved" }, new[] { "Slot", "IsAutoSave", "_playedTicks", "_lastSavedDate", "_sessionStartTime" }),
         ("ComponentsLayout", new[] { "CreateGlobalComponents", "SerializeGlobalComponents", "DeserializeGlobalComponents" }, Array.Empty<string>()),
         ("IManualSave", new[] { "OnManualSave" }, Array.Empty<string>()),
         ("IManualLoad", new[] { "OnManualLoad" }, Array.Empty<string>()),

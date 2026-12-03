@@ -102,8 +102,11 @@ namespace DisposablePersonnel.Mod
             if (saveState?.FieldType == typeof(State) && result?.IsEnum == true && Enum.IsDefined(result, "Success"))
             {
                 successfulLoad = Enum.Parse(result, "Success");
-                loads = Patch(harmony, Find(saveManager, "LoadGame", PublicInstance, result, typeof(int),
-                    typeof(bool).MakeByRefType(), typeof(bool)), nameof(BeforeSaveLoad), nameof(AfterSaveLoad));
+                var byRefFlag = typeof(bool).MakeByRefType();
+                var load = Find(saveManager, "LoadGame", PublicInstance, result, typeof(int), byRefFlag, typeof(bool),
+                    game.GetType("MGSC.DifficultyPreset")) ??
+                    Find(saveManager, "LoadGame", PublicInstance, result, typeof(int), byRefFlag, typeof(bool));
+                loads = Patch(harmony, load, nameof(BeforeSaveLoad), nameof(AfterSaveLoad));
             }
 
             Debug.Log("[Disposable Personnel] Mission observation enabled. Manual raid route " + launches +

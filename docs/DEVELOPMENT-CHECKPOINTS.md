@@ -38,4 +38,12 @@ dotnet run --project tools/NativeOptionsProbe/NativeOptionsProbe.csproj -- --mis
 
 For the installed-game pass, set `DISPOSABLE_PERSONNEL_MISSION_PROBE=1` on the game process to capture sanitized route labels. Capture a fresh launch, a new floor, a visited floor, loading a save, returning to the main menu, restarting, and overwriting a save slot. Check that later observations cannot turn an unknown or resumed raid into a fresh assignment. Record the tested assembly hash along with the observed route. Enable native alias binding only after the link survives those cases.
 
+## Exact save revision recovery
+
+The persistence layer can now fingerprint the logical sections of an independently verified, complete native save. The fingerprint depends on the section names and contents. File paths, filesystem timestamps, and input order do not affect it. Hashing streams on a worker keeps save I/O off the game thread.
+
+The operations database can attach multiple exact saved revisions to one verified raid. Loading one of those revisions can restore its active assignment without running selection again. If the same fingerprint is observed against two different raid identities, it becomes permanently ambiguous. Unknown, modified, or ambiguous revisions return no alias. Recovery also checks the clone role and current viewer consent.
+
+The native adapter still needs installed-game evidence that it can capture all sections from a completed save and the exact sections consumed on load. The older reference uses a binary metadata section. One installed build uses a text header and different file-method signatures. A metadata fallback can mix manual and autosave sections, and the save routine can return after an I/O failure. The installed build can also autosave before `DungeonStarted`, so that callback alone cannot establish the identity of the earlier revision. The opt-in trace reports the observed section types as manual or autosave and records write exceptions. It omits filenames, slot IDs, and save contents. The game's normal save data and names stay under native control until binding is verified.
+
 The walkable Personnel Deck, stock-backed supply calls and recall, and additional audience events have separate acceptance gates. The logistics gate applies before enabling any supply intervention. Streamlabs loyalty and the hosted Twitch viewer panel remain optional extensions.

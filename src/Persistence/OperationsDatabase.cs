@@ -89,13 +89,17 @@ namespace DisposablePersonnel.Persistence
                 store.Transaction(() =>
                 {
                     long version = (long)store.Scalar("PRAGMA user_version");
-                    if (version == 2) return;
+                    if (version == 3) return;
+                    if (version < 0 || version > 2) throw new InvalidDataException("Unsupported database schema version.");
                     if (version == 0) CreateInitialOperationsSchema();
-                    else if (version != 1) throw new InvalidDataException("Unsupported database schema version.");
-                    store.Execute("ALTER TABLE deployment ADD COLUMN display_alias TEXT");
-                    store.Execute(@"CREATE TABLE deployment_no_assignment (
-                        lineage TEXT NOT NULL, mission TEXT NOT NULL, PRIMARY KEY(lineage,mission)) WITHOUT ROWID");
-                    store.Execute("PRAGMA user_version=2");
+                    if (version < 2)
+                    {
+                        store.Execute("ALTER TABLE deployment ADD COLUMN display_alias TEXT");
+                        store.Execute(@"CREATE TABLE deployment_no_assignment (
+                            lineage TEXT NOT NULL, mission TEXT NOT NULL, PRIMARY KEY(lineage,mission)) WITHOUT ROWID");
+                    }
+                    CreateSaveRevisionSchema();
+                    store.Execute("PRAGMA user_version=3");
                 });
                 InitializeInterventions();
             }

@@ -26,11 +26,14 @@ namespace DisposablePersonnel.Mod
             try
             {
                 if (Environment.GetEnvironmentVariable("DISPOSABLE_PERSONNEL_MISSION_PROBE") == "1")
+                {
                     NativeMissionObservation.Install();
+                    NativeSaveObservation.Install();
+                }
             }
             catch (Exception)
             {
-                Debug.LogWarning("[Disposable Personnel] Mission observation unavailable.");
+                Debug.LogWarning("[Disposable Personnel] Native observation unavailable.");
             }
             if (hookInstalled) return;
             try

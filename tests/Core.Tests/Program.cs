@@ -1283,7 +1283,8 @@ internal static class Program
             ImportControlsTests.Run, OfflineImportPanelTests.ProcessingPanelLargeRosters,
             OfflineImportPanelTests.ProcessingPanelFileFailure, RosterBrowserTests.Run,
             RosterBrowserTests.LiveSnapshotDuringImport, ReadOnlyPersonnelTests.Run, TwitchConnectionPanelTests.Run,
-            MissionAssignmentStoreTests.Run, MissionAssignmentServiceTests.Run };
+            MissionAssignmentStoreTests.Run, MissionAssignmentServiceTests.Run, SaveRevisionStoreTests.Run,
+            MissionSaveResumeTests.Run };
         int failed = 0;
         foreach (var test in cases)
         {

@@ -40,14 +40,30 @@ namespace DisposablePersonnel.Persistence
             return Task.Run(() => Resolve(key, actualCloneRoleId, entry, cancellation), cancellation);
         }
 
+        // Supply the fingerprint of the exact complete native revision that
+        // was successfully loaded. A load may only recover a recorded choice.
+        public Task<DeploymentRecord> ResumeFromSaveRevisionAsync(string fingerprint, string actualCloneRoleId,
+            CancellationToken cancellation = default)
+        {
+            return Task.Run(() =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (!OperationsDatabase.ValidSaveFingerprint(fingerprint) || !SupportsRole(actualCloneRoleId) ||
+                    !File.Exists(files.OperationsPath)) return null;
+
+                DeploymentRecord assignment;
+                using (var store = files.OpenOperations())
+                    assignment = store.FindAssignmentForSaveRevision(fingerprint, actualCloneRoleId);
+                return VisibleAssignment(assignment, actualCloneRoleId, cancellation);
+            }, cancellation);
+        }
+
         private DeploymentRecord Resolve(DeploymentKey key, string actualRoleId, MissionEntryKind entry,
             CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             if (!OperationsDatabase.ValidId(key.SaveLineageId) || !OperationsDatabase.ValidId(key.NativeMissionId)) return null;
-            var role = roles.Find(actualRoleId);
-            if (role == null || role.Branch != ServiceBranch.Clone || !role.Available || !role.TacticalSupported)
-                return null;
+            if (!SupportsRole(actualRoleId)) return null;
             if (entry == MissionEntryKind.Resume && !File.Exists(files.OperationsPath)) return null;
 
             Func<PersonnelEntry> select = null;
@@ -60,10 +76,23 @@ namespace DisposablePersonnel.Persistence
             DeploymentRecord assignment;
             using (var store = files.OpenOperations())
                 assignment = store.ResolveAssignment(key, actualRoleId, roles, select);
+            return VisibleAssignment(assignment, actualRoleId, cancellation);
+        }
+
+        private bool SupportsRole(string id)
+        {
+            var role = roles.Find(id);
+            return role != null && role.Branch == ServiceBranch.Clone && role.Available && role.TacticalSupported;
+        }
+
+        private DeploymentRecord VisibleAssignment(DeploymentRecord assignment, string actualRoleId, CancellationToken cancellation)
+        {
             cancellation.ThrowIfCancellationRequested();
             // Retirement, a pending restriction or an incompatible role hides
             // the name without rewriting the historical assignment receipt.
-            return assignment != null && CanBind(ScopedRoster()?.Find(assignment.ViewerId), actualRoleId) ? assignment : null;
+            bool visible = assignment != null && CanBind(ScopedRoster()?.Find(assignment.ViewerId), actualRoleId);
+            cancellation.ThrowIfCancellationRequested();
+            return visible ? assignment : null;
         }
 
         private PersonnelReadIndex ScopedRoster()
