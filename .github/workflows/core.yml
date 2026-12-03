@@ -24,3 +24,14 @@ jobs:
         run: dotnet build tests/Core.Tests/Core.Tests.csproj --configuration Release
       - name: Execute fixture groups
         run: dotnet run --project tests/Core.Tests/Core.Tests.csproj --configuration Release --no-build
+      - name: Collect tested mod assemblies
+        run: |
+          mkdir -p portable
+          for module in Core Persistence Providers; do
+            cp "src/${module}/bin/Release/netstandard2.0/DisposablePersonnel.${module}.dll" portable/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DisposablePersonnel-portable
+          path: portable/*.dll
+          if-no-files-found: error

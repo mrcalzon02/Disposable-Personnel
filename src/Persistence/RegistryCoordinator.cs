@@ -89,10 +89,14 @@ namespace DisposablePersonnel.Persistence
         private RegistryCommandTicket inFlight;
         private RegistryWorkerStatus status;
         private PersonnelReadIndex readIndex;
+        private readonly TaskCompletionSource<RegistryWorkerPhase> ready =
+            new TaskCompletionSource<RegistryWorkerPhase>(TaskCreationOptions.RunContinuationsAsynchronously);
         public string ChannelId { get; }
         public string ProfileId { get; }
         public RegistryWorkerStatus Status => Volatile.Read(ref status);
         public PersonnelReadIndex ReadIndex => Volatile.Read(ref readIndex);
+        // Running means the initial committed index is available to readers.
+        public Task<RegistryWorkerPhase> Ready => ready.Task;
         public Task<RegistryWorkerPhase> Completion { get; }
 
         private RegistryCoordinator(string path,string channel,string profile,ServiceRoleCatalog catalog,
@@ -301,6 +305,7 @@ namespace DisposablePersonnel.Persistence
                     error="registry-index";
                     PublishIndex(journal,true);
                     Publish(RegistryWorkerPhase.Running,force:true);
+                    ready.TrySetResult(RegistryWorkerPhase.Running);
                     var random=new Random(seed);
                     int consecutiveCommands=0;
                     while(true)
@@ -398,6 +403,7 @@ namespace DisposablePersonnel.Persistence
                     registration.SealSource();
                 }
                 Publish(RegistryWorkerPhase.Failed,error,true);
+                ready.TrySetResult(RegistryWorkerPhase.Failed);
                 return RegistryWorkerPhase.Failed;
             }
         }

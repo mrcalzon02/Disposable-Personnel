@@ -1170,7 +1170,7 @@ internal static class Program
         }
     }
 
-    private sealed class TwitchHttpFixture : System.Net.Http.HttpMessageHandler
+    internal sealed class TwitchHttpFixture : System.Net.Http.HttpMessageHandler
     {
         public int Calls;
         public int Refreshes;
@@ -1277,12 +1277,14 @@ internal static class Program
 
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment, AutomaticParticipationAndRestrictions, TwitchDeviceAuthorizationTransport, TwitchWireChatDispatch };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment, AutomaticParticipationAndRestrictions, TwitchDeviceAuthorizationTransport, TwitchWireChatDispatch,
+            TwitchAccountTests.Run, TwitchConnectionTests.Run, TwitchVaultTests.Run, TwitchServiceTests.Run };
         int failed = 0;
         foreach (var test in cases)
         {
-            try { test(); Console.WriteLine("PASS " + test.Method.Name); }
-            catch (Exception ex) { failed++; Console.Error.WriteLine("FAIL " + test.Method.Name + ": " + ex.Message); }
+            var label = test.Method.Name == "Run" ? test.Method.DeclaringType.Name : test.Method.Name;
+            try { test(); Console.WriteLine("PASS " + label); }
+            catch (Exception ex) { failed++; Console.Error.WriteLine("FAIL " + label + ": " + ex.Message); }
         }
         Console.WriteLine((cases.Length - failed) + "/" + cases.Length + " portable fixture groups passed.");
         return failed == 0 ? 0 : 1;

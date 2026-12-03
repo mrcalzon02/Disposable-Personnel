@@ -6,7 +6,7 @@ A standalone Twitch-connected Quasimorph mod, with optional Streamlabs integrati
 
 ## Project status
 
-Design baseline v0.7; implementation blueprint v0.8 and initial portable C# domain code. No installable game mod, verified native hooks, production credentials or hosted service yet. The original test file is preserved.
+The portable build includes the personnel registry, participation controls and Twitch chat service. The existing Portable core workflow packages their three assemblies after its fixtures pass. An installable Quasimorph Workshop build and a live broadcaster sign-in are still outstanding.
 
 ## Product contract
 
@@ -86,3 +86,9 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Twitch transport (v0.18)
 
 The embedded provider now contains real public-client Device Code authorization, account/scope validation, session-only token rotation/revoke, Helix WebSocket subscription creation, bounded EventSub reception, retry/reconnect, and chat JSON dispatch to the registry/speech intake. All network operations are asynchronous; no companion or native-entry-point work. Use a developer-registered public client ID and authorized broadcaster. Token vault, production app registration/authorization, reliable provider command inbox, native visibility/UI and live account acceptance remain outstanding. Reconnect may lose old-socket buffered events; do not claim lossless delivery. No live requests in fixtures.
+
+### Twitch sign-in and reconnect (v0.19)
+
+The host creates one `TwitchPersonnelService.ForProfile` per active profile, supplying the existing broadcaster journal path, role catalog, moderation policy and visibility callbacks. `RunAsync` with a private browser callback starts sign-in and discovers the broadcaster from Twitch. On game startup, passing a null browser callback resumes a saved grant or returns `AuthorizationRequired`. Chat starts after the scoped roster and participation restrictions have loaded. Cancel the lifetime token to suspend. `DisconnectAsync` forgets the local grant and reports Twitch revocation independently.
+
+Windows Credential Manager holds the rotating refresh grant for each app and profile. Unsupported platforms can use session-only authorization. Chat arriving during subscription setup and server-directed socket handover is processed by the same intake. Unexpected connection loss can still lose events. The portable fixtures exercise the service using simulated Twitch endpoints and a real personnel journal. A live broadcaster and an installed game have yet to exercise this path.

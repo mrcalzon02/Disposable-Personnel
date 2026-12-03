@@ -7,6 +7,8 @@ using System.Runtime.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Core.Tests")]
+
 namespace DisposablePersonnel.Providers
 {
     [DataContract] internal sealed class TwitchFrame
@@ -123,6 +125,12 @@ namespace DisposablePersonnel.Providers
     public sealed class TwitchChatConnection
     {
         private static readonly Uri InitialUri=new Uri("wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30");
+        private static readonly Stopwatch ProcessClock = Stopwatch.StartNew();
+        private readonly Func<Uri, CancellationToken, Task<WebSocket>> connect;
+        private readonly Func<long> nowMs;
+        private readonly Func<DateTimeOffset> utcNow;
+        private readonly Action<TwitchAccessSession> onSessionRefreshed;
+        private readonly Action beforeRefresh;
         private readonly TwitchApi api;
         private readonly TwitchChatIntake intake;
         private readonly Func<TwitchChatMetadata,ChatPermissions> policy;
@@ -139,8 +147,24 @@ namespace DisposablePersonnel.Providers
         // publish bounded presentation results; it must not block or do I/O.
         public TwitchChatConnection(TwitchApi api,TwitchChatIntake intake,
             Func<TwitchChatMetadata,ChatPermissions> policy,Func<string,bool> moderate,
-            Action<TwitchChatIntake,long> workerTick=null,Action<ChatIntakeResult> onCommand=null)
+            Action<TwitchChatIntake,long> workerTick=null,Action<ChatIntakeResult> onCommand=null,
+            Action<TwitchAccessSession> onSessionRefreshed=null, Action beforeRefresh=null)
+            : this(api, intake, policy, moderate, workerTick, onCommand, Connect,
+                  () => ProcessClock.ElapsedMilliseconds, () => DateTimeOffset.UtcNow, onSessionRefreshed, beforeRefresh)
         {
+        }
+
+        internal TwitchChatConnection(TwitchApi api, TwitchChatIntake intake,
+            Func<TwitchChatMetadata, ChatPermissions> policy, Func<string, bool> moderate,
+            Action<TwitchChatIntake, long> workerTick, Action<ChatIntakeResult> onCommand,
+            Func<Uri, CancellationToken, Task<WebSocket>> connect, Func<long> nowMs,
+            Func<DateTimeOffset> utcNow, Action<TwitchAccessSession> onSessionRefreshed=null, Action beforeRefresh=null)
+        {
+            this.onSessionRefreshed = onSessionRefreshed;
+            this.beforeRefresh = beforeRefresh;
+            this.connect = connect;
+            this.nowMs = nowMs;
+            this.utcNow = utcNow;
             this.api=api??throw new ArgumentNullException(nameof(api));
             this.intake=intake??throw new ArgumentNullException(nameof(intake));
             this.policy=policy??throw new ArgumentNullException(nameof(policy));
@@ -163,13 +187,13 @@ namespace DisposablePersonnel.Providers
         {
             Uri uri;
             if(!Uri.TryCreate(raw,UriKind.Absolute,out uri)||uri.Scheme!="wss"||
-                uri.Host!="eventsub.wss.twitch.tv"||!uri.IsDefaultPort||
+                !uri.Host.EndsWith(".wss.twitch.tv",StringComparison.OrdinalIgnoreCase)||!uri.IsDefaultPort||
                 !string.IsNullOrEmpty(uri.UserInfo)||!string.IsNullOrEmpty(uri.Fragment))
                 throw new TwitchApiException("invalid-reconnect-url");
             return uri;
         }
 
-        private static async Task<ClientWebSocket> Connect(Uri uri,CancellationToken cancellation)
+        private static async Task<WebSocket> Connect(Uri uri,CancellationToken cancellation)
         {
             var socket=new ClientWebSocket();
             socket.Options.KeepAliveInterval=Timeout.InfiniteTimeSpan;
@@ -185,7 +209,7 @@ namespace DisposablePersonnel.Providers
             catch{socket.Dispose();throw;}
         }
 
-        private static async Task<TwitchFrame> Receive(ClientWebSocket socket,int timeoutSeconds,CancellationToken cancellation)
+        private static async Task<TwitchFrame> Receive(WebSocket socket,int timeoutSeconds,CancellationToken cancellation)
         {
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             using(var memory=new MemoryStream())
@@ -195,7 +219,8 @@ namespace DisposablePersonnel.Providers
                 while(true)
                 {
                     var part=await socket.ReceiveAsync(new ArraySegment<byte>(buffer),deadline.Token).ConfigureAwait(false);
-                    if(part.MessageType!=WebSocketMessageType.Text)throw new TwitchApiException("socket-closed-or-invalid-frame");
+                    if(part.MessageType==WebSocketMessageType.Close)throw new TwitchApiException("socket-closed");
+                    if(part.MessageType!=WebSocketMessageType.Text)throw new TwitchApiException("invalid-frame-type");
                     if(memory.Length+part.Count>TwitchEventDispatch.MaximumFrameBytes)
                         throw new TwitchApiException("frame-too-large");
                     memory.Write(buffer,0,part.Count);
@@ -205,7 +230,7 @@ namespace DisposablePersonnel.Providers
             }
         }
 
-        private static async Task<TwitchSocketSession> Welcome(ClientWebSocket socket,CancellationToken cancellation)
+        private static async Task<TwitchSocketSession> Welcome(WebSocket socket,CancellationToken cancellation)
         {
             var frame=await Receive(socket,15,cancellation).ConfigureAwait(false);
             var session=frame?.Payload?.Session;
@@ -216,81 +241,203 @@ namespace DisposablePersonnel.Providers
             return session;
         }
 
+        private sealed class SessionSocket
+        {
+            internal readonly WebSocket Socket;
+            internal readonly TwitchSocketSession Session;
+
+            internal SessionSocket(WebSocket socket, TwitchSocketSession session)
+            {
+                Socket = socket;
+                Session = session;
+            }
+        }
+
+        private async Task<SessionSocket> OpenSession(Uri uri, CancellationToken cancellation)
+        {
+            var socket = await connect(uri, cancellation).ConfigureAwait(false);
+            try
+            {
+                return new SessionSocket(socket, await Welcome(socket, cancellation).ConfigureAwait(false));
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        private async Task<TwitchFrame> NextFrame(SessionSocket source, CancellationToken cancellation)
+        {
+            var receive = Receive(source.Socket, source.Session.KeepaliveSeconds.Value + 5, cancellation);
+            while (workerTick != null && !receive.IsCompleted && !cancellation.IsCancellationRequested)
+            {
+                await Task.WhenAny(receive, Task.Delay(100, cancellation)).ConfigureAwait(false);
+                if (!receive.IsCompleted && !cancellation.IsCancellationRequested)
+                    workerTick(intake, nowMs());
+            }
+            return await receive.ConfigureAwait(false);
+        }
+
+        private void ProcessFrame(TwitchFrame frame)
+        {
+            switch (frame?.Metadata?.Type)
+            {
+                case "notification":
+                    var result = TwitchEventDispatch.Dispatch(frame, intake, utcNow(), nowMs(), policy, moderate);
+                    if (result != null && result.Command != ChatCommandDisposition.None)
+                        onCommand?.Invoke(result);
+                    break;
+                case "session_keepalive":
+                    break;
+                case "revocation":
+                    throw new TwitchApiException("authorization-revoked", 403);
+                default:
+                    throw new TwitchApiException("unexpected-frame");
+            }
+            workerTick?.Invoke(intake, nowMs());
+        }
+
+        private async Task DrainOldSession(SessionSocket old, CancellationToken cancellation)
+        {
+            try
+            {
+                while (!cancellation.IsCancellationRequested)
+                {
+                    var frame = await NextFrame(old, cancellation).ConfigureAwait(false);
+                    if (frame?.Metadata?.Type != "session_reconnect")
+                        ProcessFrame(frame);
+                }
+            }
+            catch (TwitchApiException ex) when (ex.Code == "socket-closed") { }
+            catch (WebSocketException) { }
+            catch (OperationCanceledException) { }
+        }
+
+        private async Task<SessionSocket> Migrate(SessionSocket old, Uri uri, CancellationToken cancellation)
+        {
+            // Twitch continues delivering to the old socket until the new welcome.
+            // Only the drain dispatches during overlap, preserving intake ordering.
+            using (var drainDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            using (var openingDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            {
+                var opening = OpenSession(uri, openingDeadline.Token);
+                var draining = DrainOldSession(old, drainDeadline.Token);
+                SessionSocket replacement = null;
+                try
+                {
+                    // React to a revocation on the old socket even during connection setup.
+                    if (await Task.WhenAny(opening, draining).ConfigureAwait(false) == draining)
+                        await draining.ConfigureAwait(false);
+                    replacement = await opening.ConfigureAwait(false);
+                    drainDeadline.CancelAfter(TimeSpan.FromSeconds(2));
+                    if (!draining.IsCompleted && old.Socket.State == WebSocketState.Open)
+                    {
+                        try
+                        {
+                            await old.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,
+                                string.Empty, drainDeadline.Token).ConfigureAwait(false);
+                        }
+                        catch (WebSocketException) { }
+                        catch (OperationCanceledException) when (drainDeadline.IsCancellationRequested) { }
+                    }
+                    await draining.ConfigureAwait(false);
+                    cancellation.ThrowIfCancellationRequested();
+                    return replacement;
+                }
+                catch
+                {
+                    openingDeadline.Cancel();
+                    if (replacement == null)
+                    {
+                        try { replacement = await opening.ConfigureAwait(false); }
+                        catch { /* Preserve the original failure. */ }
+                    }
+                    replacement?.Socket.Dispose();
+                    throw;
+                }
+                finally
+                {
+                    drainDeadline.Cancel();
+                    try { await draining.ConfigureAwait(false); }
+                    finally { old.Socket.Dispose(); }
+                }
+            }
+        }
+
+        private async Task Refresh(CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            beforeRefresh?.Invoke();
+            var refreshed = await api.RefreshAsync(CurrentSession, cancellation).ConfigureAwait(false);
+            Volatile.Write(ref current, refreshed);
+            onSessionRefreshed?.Invoke(refreshed);
+        }
+
+        private async Task ValidateOrRefresh(CancellationToken cancellation)
+        {
+            if (CurrentSession.ExpiresAt > utcNow().AddMinutes(2))
+            {
+                try
+                {
+                    await api.ValidateAsync(CurrentSession, cancellation).ConfigureAwait(false);
+                    return;
+                }
+                catch (TwitchApiException error) when (error.Status == 401)
+                {
+                    // The access token can become invalid ahead of its stated expiry.
+                }
+            }
+
+            // RefreshAsync also validates the new token, including its account and scope.
+            // A second 401 propagates to the terminal authorization state.
+            await Refresh(cancellation).ConfigureAwait(false);
+        }
+
         private async Task Run(CancellationToken cancellation)
         {
-            var clock=Stopwatch.StartNew();
             int failures=0;
             DateTimeOffset nextValidation=DateTimeOffset.MinValue;
             try
             {
                 while(!cancellation.IsCancellationRequested)
                 {
-                    ClientWebSocket socket=null;
+                    SessionSocket socket=null;
                     try
                     {
                         SetPhase(failures==0?TwitchConnectionPhase.Connecting:TwitchConnectionPhase.Reconnecting);
-                        if(CurrentSession.ExpiresAt<=DateTimeOffset.UtcNow.AddMinutes(2))
-                            Volatile.Write(ref current,await api.RefreshAsync(CurrentSession,cancellation).ConfigureAwait(false));
-                        await api.ValidateAsync(CurrentSession,cancellation).ConfigureAwait(false);
-                        nextValidation=DateTimeOffset.UtcNow.AddHours(1);
-                        socket=await Connect(InitialUri,cancellation).ConfigureAwait(false);
-                        var session=await Welcome(socket,cancellation).ConfigureAwait(false);
-                        await api.SubscribeChatAsync(CurrentSession,session.Id,cancellation).ConfigureAwait(false);
-                        intake.SetEnabled(true,clock.ElapsedMilliseconds);
+                        await ValidateOrRefresh(cancellation).ConfigureAwait(false);
+                        nextValidation=utcNow().AddHours(1);
+                        socket=await OpenSession(InitialUri,cancellation).ConfigureAwait(false);
+                        // Chat can arrive as soon as the first subscription succeeds.
+                        // Use the pre-subscription cutoff for queued startup events.
+                        intake.SetEnabled(true,nowMs());
+                        await api.SubscribeChatAsync(CurrentSession,socket.Session.Id,cancellation).ConfigureAwait(false);
                         SetPhase(TwitchConnectionPhase.Connected);
                         while(!cancellation.IsCancellationRequested)
                         {
-                            if(CurrentSession.ExpiresAt<=DateTimeOffset.UtcNow.AddMinutes(2))
+                            if(CurrentSession.ExpiresAt<=utcNow().AddMinutes(2))
                             {
-                                Volatile.Write(ref current,await api.RefreshAsync(CurrentSession,cancellation).ConfigureAwait(false));
+                                await Refresh(cancellation).ConfigureAwait(false);
                                 failures=0;
                                 break; // establish a new session using refreshed authorization
                             }
-                            if(DateTimeOffset.UtcNow>=nextValidation)
+                            if(utcNow()>=nextValidation)
                             {
-                                await api.ValidateAsync(CurrentSession,cancellation).ConfigureAwait(false);
-                                nextValidation=DateTimeOffset.UtcNow.AddHours(1);
+                                await ValidateOrRefresh(cancellation).ConfigureAwait(false);
+                                nextValidation=utcNow().AddHours(1);
                             }
-                            var receive=Receive(socket,session.KeepaliveSeconds.Value+5,cancellation);
-                            // Service local snapshots without waiting for chat or
-                            // creating per-frame tasks. A single receive stays in flight.
-                            while(!receive.IsCompleted)
+                            var frame = await NextFrame(socket, cancellation).ConfigureAwait(false);
+                            if (frame?.Metadata?.Type == "session_reconnect")
                             {
-                                await Task.WhenAny(receive,Task.Delay(100,cancellation)).ConfigureAwait(false);
-                                cancellation.ThrowIfCancellationRequested();
-                                workerTick?.Invoke(intake,clock.ElapsedMilliseconds);
-                            }
-                            var frame=await receive.ConfigureAwait(false);
-                            var kind=frame?.Metadata?.Type;
-                            if(kind=="session_reconnect")
-                            {
-                                // Keep old socket alive until the replacement welcome.
-                                // Transfer subscriptions; do not create duplicates.
                                 SetPhase(TwitchConnectionPhase.Reconnecting);
-                                ClientWebSocket replacement=null;
-                                try
-                                {
-                                    replacement=await Connect(ReconnectUri(frame.Payload?.Session?.ReconnectUrl),cancellation).ConfigureAwait(false);
-                                    var next=await Welcome(replacement,cancellation).ConfigureAwait(false);
-                                    socket.Dispose();
-                                    socket=replacement;replacement=null;session=next;
-                                }
-                                finally{replacement?.Dispose();}
+                                var uri = ReconnectUri(frame.Payload?.Session?.ReconnectUrl);
+                                socket = await Migrate(socket, uri, cancellation).ConfigureAwait(false);
                                 SetPhase(TwitchConnectionPhase.Connected);
                                 continue;
                             }
-                            if(kind=="revocation")
-                                throw new TwitchApiException("authorization-revoked",403);
-                            if(kind!="notification"&&kind!="session_keepalive")
-                                throw new TwitchApiException("unexpected-frame");
-                            failures=0;
-                            if(kind=="notification")
-                            {
-                                long now=clock.ElapsedMilliseconds;
-                                var result=TwitchEventDispatch.Dispatch(frame,intake,DateTimeOffset.UtcNow,now,policy,moderate);
-                                if(result!=null&&result.Command!=ChatCommandDisposition.None)onCommand?.Invoke(result);
-                            }
-                            workerTick?.Invoke(intake,clock.ElapsedMilliseconds);
+                            ProcessFrame(frame);
+                            failures = 0;
                         }
                     }
                     catch(OperationCanceledException) when(cancellation.IsCancellationRequested){break;}
@@ -307,8 +454,8 @@ namespace DisposablePersonnel.Providers
                     catch(OperationCanceledException){failures++;}
                     finally
                     {
-                        socket?.Dispose();
-                        intake.SetEnabled(false,clock.ElapsedMilliseconds);
+                        socket?.Socket.Dispose();
+                        intake.SetEnabled(false,nowMs());
                     }
                     if(failures>=6){SetPhase(TwitchConnectionPhase.Failed);return;}
                     if(failures>0)
@@ -322,7 +469,7 @@ namespace DisposablePersonnel.Providers
             catch(OperationCanceledException) when(cancellation.IsCancellationRequested)
             {SetPhase(TwitchConnectionPhase.Stopped);}
             catch(Exception){SetPhase(TwitchConnectionPhase.Failed);}
-            finally{intake.SetEnabled(false,clock.ElapsedMilliseconds);}
+            finally{intake.SetEnabled(false,nowMs());}
         }
     }
 }

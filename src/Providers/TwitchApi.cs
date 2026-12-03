@@ -223,11 +223,25 @@ namespace DisposablePersonnel.Providers
             return new TwitchDeviceAuthorization(ClientId,grant.Code,uri,grant.Expires,grant.Interval);
         }
 
-        public async Task<TwitchAccessSession> CompleteAuthorizationAsync(TwitchDeviceAuthorization grant,
+        // First sign-in: learn the account from Twitch's validated user token.
+        public Task<TwitchAccessSession> CompleteAuthorizationAsync(TwitchDeviceAuthorization grant,
+            CancellationToken cancellation) => ExchangeGrantAsync(grant,null,cancellation);
+
+        // An existing personnel registry is bound to a particular broadcaster.
+        public Task<TwitchAccessSession> CompleteAuthorizationAsync(TwitchDeviceAuthorization grant,
             string expectedBroadcasterId,CancellationToken cancellation)
         {
-            if(grant==null||grant.ClientId!=ClientId||!Identifier(expectedBroadcasterId,128))
-                throw new ArgumentException("Authorization scope required.");
+            if(!Identifier(expectedBroadcasterId,128))
+                throw new ArgumentException("Broadcaster ID required.",nameof(expectedBroadcasterId));
+            return ExchangeGrantAsync(grant,expectedBroadcasterId,cancellation);
+        }
+
+        private async Task<TwitchAccessSession> ExchangeGrantAsync(TwitchDeviceAuthorization grant,
+            string expectedBroadcasterId,CancellationToken cancellation)
+        {
+            if(grant==null||grant.ClientId!=ClientId)
+                throw new ArgumentException("Wrong Twitch device grant.",nameof(grant));
+            cancellation.ThrowIfCancellationRequested();
             if(Interlocked.Exchange(ref grant.Consumed,1)!=0)throw new TwitchApiException("device-grant-used");
             int interval=grant.PollIntervalSeconds;
             while(DateTimeOffset.UtcNow<grant.ExpiresAt)
@@ -256,7 +270,8 @@ namespace DisposablePersonnel.Providers
             var response=await Send(request,cancellation).ConfigureAwait(false);
             RequireSuccess(response,"token-validation-failed");
             var validation=TwitchJson.Read<ValidationReply>(response.Data);
-            if(validation==null||validation.Client!=ClientId||validation.User!=expectedUser||
+            if(validation==null||validation.Client!=ClientId||!Identifier(validation.User,128)||
+                (expectedUser!=null&&validation.User!=expectedUser)||
                 validation.Scopes==null||Array.IndexOf(validation.Scopes,ReadChatScope)<0||!ValidExpiry(validation.Expires))
                 throw new TwitchApiException("token-scope-mismatch");
             return validation;
@@ -268,7 +283,7 @@ namespace DisposablePersonnel.Providers
             if(token==null||!Secret(token.Access)||!Secret(token.Refresh)||!ValidExpiry(token.Expires))
                 throw new TwitchApiException("invalid-token-response");
             var validation=await ValidateToken(token.Access,expectedUser,cancellation).ConfigureAwait(false);
-            return new TwitchAccessSession(ClientId,expectedUser,token.Access,token.Refresh,
+            return new TwitchAccessSession(ClientId,validation.User,token.Access,token.Refresh,
                 Math.Min(token.Expires,validation.Expires));
         }
 
@@ -284,14 +299,25 @@ namespace DisposablePersonnel.Providers
         public async Task<TwitchAccessSession> RefreshAsync(TwitchAccessSession session,CancellationToken cancellation)
         {
             CheckSession(session);
+            cancellation.ThrowIfCancellationRequested();
             // Device grant refresh credentials rotate. If the request outcome
             // is uncertain, require new authorization; never replay the old token.
             if(Interlocked.Exchange(ref session.RefreshConsumed,1)!=0)
                 throw new TwitchApiException("reauthorization-required");
+            return await RefreshSavedAsync(session.UserId,session.RefreshToken,cancellation).ConfigureAwait(false);
+        }
+
+        // The caller owns a single-use refresh grant, either in memory or in
+        // the credential vault. Every rotated token must belong to its owner.
+        internal async Task<TwitchAccessSession> RefreshSavedAsync(string expectedUser,string refreshToken,
+            CancellationToken cancellation)
+        {
+            if(!Identifier(expectedUser,128)||!Secret(refreshToken))
+                throw new TwitchApiException("reauthorization-required");
             var reply=await Form("token",cancellation,Pair("client_id",ClientId),Pair("grant_type","refresh_token"),
-                Pair("refresh_token",session.RefreshToken)).ConfigureAwait(false);
+                Pair("refresh_token",refreshToken)).ConfigureAwait(false);
             RequireSuccess(reply,"reauthorization-required");
-            return await VerifiedToken(reply,session.UserId,cancellation).ConfigureAwait(false);
+            return await VerifiedToken(reply,expectedUser,cancellation).ConfigureAwait(false);
         }
 
         public async Task RevokeAsync(TwitchAccessSession session,CancellationToken cancellation)
