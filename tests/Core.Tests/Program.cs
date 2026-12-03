@@ -1170,9 +1170,114 @@ internal static class Program
         }
     }
 
+    private sealed class TwitchHttpFixture : System.Net.Http.HttpMessageHandler
+    {
+        public int Calls;
+        public int Refreshes;
+        protected override async System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request,System.Threading.CancellationToken cancellation)
+        {
+            Calls++;
+            string path=request.RequestUri.AbsolutePath;
+            string json;
+            var status=System.Net.HttpStatusCode.OK;
+            if(path=="/oauth2/device")
+            {
+                string body=await request.Content.ReadAsStringAsync();
+                Check(body.Contains("client_id=fixture-client")&&body.Contains("scopes=user%3Aread%3Achat")&&
+                    !body.Contains("client_secret"),"Public device request");
+                json="{\"device_code\":\"fixture-device\",\"verification_uri\":\"https://www.twitch.tv/activate?device-code=FIXTURE\",\"expires_in\":60,\"interval\":1}";
+            }
+            else if(path=="/oauth2/token")
+            {
+                string body=await request.Content.ReadAsStringAsync();
+                Check(!body.Contains("client_secret"),"No secret in token request");
+                if(body.Contains("grant_type=refresh_token"))
+                {
+                    Refreshes++;
+                    Check(body.Contains("refresh_token=fixture-refresh"),"Refresh token");
+                    json="{\"access_token\":\"fixture-access2\",\"refresh_token\":\"fixture-refresh2\",\"expires_in\":14400}";
+                }
+                else
+                {
+                    Check(body.Contains("device_code=fixture-device")&&body.Contains("scopes=user%3Aread%3Achat"),"Device exchange");
+                    json="{\"access_token\":\"fixture-access\",\"refresh_token\":\"fixture-refresh\",\"expires_in\":14400}";
+                }
+            }
+            else if(path=="/oauth2/validate")
+            {
+                Check(request.Headers.Authorization.Scheme=="OAuth"&&request.Headers.Authorization.Parameter.StartsWith("fixture-access"),
+                    "Validation authorization");
+                json="{\"client_id\":\"fixture-client\",\"user_id\":\"fixture-channel\",\"scopes\":[\"user:read:chat\"],\"expires_in\":14000}";
+            }
+            else if(path=="/oauth2/revoke")
+            {
+                Check((await request.Content.ReadAsStringAsync()).Contains("token=fixture-access2"),"Revocation");
+                json="{}";
+            }
+            else throw new Exception("Unexpected endpoint");
+            return new System.Net.Http.HttpResponseMessage(status){Content=new System.Net.Http.StringContent(json)};
+        }
+    }
+
+    private static void TwitchDeviceAuthorizationTransport()
+    {
+        var ct=System.Threading.CancellationToken.None;
+        using(var handler=new TwitchHttpFixture())
+        using(var api=new TwitchApi("fixture-client",handler))
+        {
+            var grant=api.BeginAuthorizationAsync(ct).GetAwaiter().GetResult();
+            Check(grant.PrivateVerificationUri.Host=="www.twitch.tv"&&grant.PollIntervalSeconds==1,"Browser authorization");
+            var session=api.CompleteAuthorizationAsync(grant,"fixture-channel",ct).GetAwaiter().GetResult();
+            Check(session.UserId=="fixture-channel"&&session.ExpiresAt>DateTimeOffset.UtcNow,"Verified session");
+            Throws<TwitchApiException>(()=>api.CompleteAuthorizationAsync(grant,"fixture-channel",ct).GetAwaiter().GetResult());
+            var rotated=api.RefreshAsync(session,ct).GetAwaiter().GetResult();
+            Throws<TwitchApiException>(()=>api.RefreshAsync(session,ct).GetAwaiter().GetResult());
+            Check(handler.Refreshes==1,"Refresh cannot be replayed");
+            api.RevokeAsync(rotated,ct).GetAwaiter().GetResult();
+        }
+    }
+
+    private static void TwitchWireChatDispatch()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        RegistryCoordinator worker=null;
+        try
+        {
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                store.ApplyBatch(new[]{Person("visible")},Catalog(),new Random(5));
+            worker=RegistryCoordinator.Start(path,"fixture-channel","profile-A",Catalog(),8,4,8,5);
+            AwaitRegistry(worker,s=>s.Phase==RegistryWorkerPhase.Running);
+            var intake=new TwitchChatIntake(worker);
+            intake.SetEnabled(true,1000);
+            intake.ReplaceVisibility("deck",1,1000,true,new[]{new VisibleSpeechActor("actor",worker.ReadIndex.Find("visible"))});
+            var utc=DateTimeOffset.Parse("2026-12-03T12:00:00Z");
+            Func<string,string,string,string,byte[]> frame=(type,viewer,body,stamp)=>
+                System.Text.Encoding.UTF8.GetBytes("{\"metadata\":{\"message_type\":\"notification\",\"message_timestamp\":\""+stamp+
+                "\",\"subscription_type\":\""+type+"\",\"subscription_version\":\"1\"},\"payload\":{\"subscription\":{\"type\":\""+type+
+                "\",\"version\":\"1\",\"condition\":{\"broadcaster_user_id\":\"fixture-channel\",\"user_id\":\"fixture-channel\"}},\"event\":{\"broadcaster_user_id\":\"fixture-channel\",\"chatter_user_id\":\""+
+                viewer+"\",\"chatter_user_name\":\""+viewer+"\",\"message_id\":\"message-"+viewer+"\",\"target_user_id\":\""+viewer+"\",\"message\":{\"text\":\""+body+"\"}}}}");
+            Func<TwitchChatMetadata,ChatPermissions> policy=_=>new ChatPermissions(true,true,true,true);
+            var routed=TwitchEventDispatch.Dispatch(frame("channel.chat.message","visible","Hello.","2026-12-03T12:00:00Z"),intake,utc,1001,policy,_=>true);
+            Check(routed.SpeechQueued&&intake.Drain(1001,4).Single().Text=="Hello.","Actual wire JSON routed");
+            var command=TwitchEventDispatch.Dispatch(frame("channel.chat.message","recruit","!enlist","2026-12-03T12:00:00Z"),intake,utc,1002,policy,_=>true);
+            Check(command.Command==ChatCommandDisposition.Queued&&AwaitCommand(command.Ticket).EnrollmentOutcome==RegistrationOutcome.Created,"Wire enlist");
+            TwitchEventDispatch.Dispatch(frame("channel.chat.message_delete","visible","","2026-12-03T12:00:00Z"),intake,utc,1003,policy,_=>true);
+            var stale=TwitchEventDispatch.Dispatch(frame("channel.chat.message","stale","Hi","2026-12-03T11:59:00Z"),intake,utc,1004,policy,_=>true);
+            Check(stale==null,"Old network event not made fresh");
+            Throws<TwitchApiException>(()=>TwitchEventDispatch.Dispatch(new byte[TwitchEventDispatch.MaximumFrameBytes+1],intake,utc,1005,policy,_=>true));
+        }
+        finally
+        {
+            if(worker!=null){worker.RequestStop();worker.Completion.GetAwaiter().GetResult();}
+            System.IO.Directory.Delete(dir,true);
+        }
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment, AutomaticParticipationAndRestrictions };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment, AutomaticParticipationAndRestrictions, TwitchDeviceAuthorizationTransport, TwitchWireChatDispatch };
         int failed = 0;
         foreach (var test in cases)
         {

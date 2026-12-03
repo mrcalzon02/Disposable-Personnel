@@ -82,3 +82,7 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Automatic participation and voluntary restrictions (v0.17)
 
 [Participation policy](docs/PARTICIPATION.md): automatic eligible chatter recruitment, free crew-only/retirement, durable pre-registration ID-only restrictions, pending selection gates and optional enemy-pool eligibility. Native actor removal, actual enemy naming and live provider authorization remain outstanding.
+
+### Twitch transport (v0.18)
+
+The embedded provider now contains real public-client Device Code authorization, account/scope validation, session-only token rotation/revoke, Helix WebSocket subscription creation, bounded EventSub reception, retry/reconnect, and chat JSON dispatch to the registry/speech intake. All network operations are asynchronous; no companion or native-entry-point work. Use a developer-registered public client ID and authorized broadcaster. Token vault, production app registration/authorization, reliable provider command inbox, native visibility/UI and live account acceptance remain outstanding. Reconnect may lose old-socket buffered events; do not claim lossless delivery. No live requests in fixtures.

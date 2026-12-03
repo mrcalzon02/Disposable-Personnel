@@ -106,6 +106,7 @@ namespace DisposablePersonnel.Providers
         private readonly bool automaticRecruitment,requireSayPrefix;
         private long lastTime=-1,enabledSince,speechBlockedUntil;
         private bool enabled;
+        public string ChannelId=>registry.ChannelId;
         public int MetadataCacheCount=>metadata.Count;
         public int PendingSpeech=>speech.PendingCount;
         public TwitchChatIntake(RegistryCoordinator registry,bool automaticRecruitment=true,
