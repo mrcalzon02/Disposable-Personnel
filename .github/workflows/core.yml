@@ -9,6 +9,8 @@ on:
       - 'src/Presentation/**'
       - 'src/Mod/**'
       - 'tests/Core.Tests/**'
+      - 'tests/NativeTrace/**'
+      - 'tools/verify_native_save_trace.py'
       - '.github/workflows/core.yml'
   workflow_dispatch:
 permissions:
@@ -30,6 +32,9 @@ jobs:
         run: dotnet build tests/Core.Tests/Core.Tests.csproj --configuration Release
       - name: Execute fixture groups
         run: dotnet run --project tests/Core.Tests/Core.Tests.csproj --configuration Release --no-build
+      - name: Check sanitized native trace verifier
+        if: runner.os == 'Linux'
+        run: python3 -B -m unittest discover -s tests/NativeTrace -v
       - name: Collect tested mod assemblies
         if: runner.os == 'Linux'
         run: |

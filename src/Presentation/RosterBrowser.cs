@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using DisposablePersonnel.Core;
 using DisposablePersonnel.Persistence;
@@ -6,6 +7,7 @@ using DisposablePersonnel.Persistence;
 namespace DisposablePersonnel.Presentation
 {
     public enum RosterBrowserPhase { Closed, Loading, Searching, Ready, Failed }
+    public enum PersonnelCareerPhase { Closed, Loading, Ready, Failed }
 
     public sealed class RosterBrowserView
     {
@@ -18,15 +20,27 @@ namespace DisposablePersonnel.Presentation
         { Phase=phase; Page=page; ErrorCode=error; }
     }
 
+    public sealed class PersonnelCareerView
+    {
+        public PersonnelCareerPhase Phase { get; }
+        public string Alias { get; }
+        public CareerTotals Totals { get; }
+
+        internal PersonnelCareerView(PersonnelCareerPhase phase, string alias = null, CareerTotals totals = null)
+        { Phase = phase; Alias = alias; Totals = totals; }
+    }
+
     // Presentation-thread controller; native code polls Tick. At most one disk
     // load and one query pump, no database or roster scan on the caller thread.
     public sealed class RosterBrowser : IDisposable
     {
         public const int PageSize = 8;
         private static readonly RosterBrowserView LoadingView = new RosterBrowserView(RosterBrowserPhase.Loading);
+        private static readonly PersonnelCareerView ClosedCareer = new PersonnelCareerView(PersonnelCareerPhase.Closed);
         private readonly PersonnelDatabaseFiles files;
         private readonly ServiceRoleCatalog roles;
         private readonly Func<PersonnelReadIndex> importIndex;
+        private readonly MissionResultService results;
         private PersonnelReadIndex index, observedImport;
         private HrQueryWorker query;
         private Task<PersonnelReadIndex> loading;
@@ -35,7 +49,11 @@ namespace DisposablePersonnel.Presentation
         private HrCriteria criteria = new HrCriteria();
         private int offset;
         private bool open, disposed, refreshRequested;
+        private PersonnelEntry selectedPerson;
+        private Task<CareerTotals> readingCareer;
+        private CancellationTokenSource careerCancellation;
         public RosterBrowserView View { get; private set; } = new RosterBrowserView(RosterBrowserPhase.Closed);
+        public PersonnelCareerView Career { get; private set; } = ClosedCareer;
         public string Search => criteria.Search;
         public HrEligibilityFilter Eligibility => criteria.Eligibility;
 
@@ -44,6 +62,7 @@ namespace DisposablePersonnel.Presentation
             this.files=files ?? throw new ArgumentNullException(nameof(files));
             this.roles=roles ?? throw new ArgumentNullException(nameof(roles));
             this.importIndex=importIndex;
+            results = new MissionResultService(files);
         }
 
         public void Open()
@@ -105,8 +124,59 @@ namespace DisposablePersonnel.Presentation
             View=new RosterBrowserView(RosterBrowserPhase.Searching);
         }
 
+        public bool OpenCareer(int rowIndex)
+        {
+            var page = View.Page;
+            if (!open || View.Phase != RosterBrowserPhase.Ready || page == null ||
+                rowIndex < 0 || rowIndex >= page.Rows.Count) return false;
+
+            CloseCareer();
+            selectedPerson = page.Rows[rowIndex].Person;
+            Career = new PersonnelCareerView(PersonnelCareerPhase.Loading, selectedPerson.Alias);
+            TickCareer();
+            return true;
+        }
+
+        public void CloseCareer()
+        {
+            selectedPerson = null;
+            Career = ClosedCareer;
+            careerCancellation?.Cancel();
+        }
+
+        private void TickCareer()
+        {
+            if (readingCareer != null)
+            {
+                if (!readingCareer.IsCompleted) return;
+                var completed = readingCareer;
+                readingCareer = null;
+                bool cancelled = careerCancellation.IsCancellationRequested;
+                careerCancellation.Dispose();
+                careerCancellation = null;
+                var ignored = completed.Exception;
+                if (!cancelled && selectedPerson != null)
+                {
+                    Career = completed.Status == TaskStatus.RanToCompletion
+                        ? new PersonnelCareerView(PersonnelCareerPhase.Ready, selectedPerson.Alias, completed.Result)
+                        : new PersonnelCareerView(PersonnelCareerPhase.Failed, selectedPerson.Alias);
+                }
+            }
+
+            if (selectedPerson == null || Career.Phase != PersonnelCareerPhase.Loading) return;
+            careerCancellation = new CancellationTokenSource();
+            try { readingCareer = results.ReadCareerAsync(selectedPerson.ViewerId, careerCancellation.Token); }
+            catch (ArgumentException)
+            {
+                careerCancellation.Dispose();
+                careerCancellation = null;
+                Career = new PersonnelCareerView(PersonnelCareerPhase.Failed, selectedPerson.Alias);
+            }
+        }
+
         public void Tick()
         {
+            TickCareer();
             // Observe completion even after closing, so a reopened browser never
             // launches competing readers or leaves an exception unobserved.
             if (loading!=null && loading.IsCompleted)
@@ -144,6 +214,7 @@ namespace DisposablePersonnel.Presentation
 
         public void Close()
         {
+            CloseCareer();
             open=false;generation++;refreshRequested=false;query?.Dispose();query=null;index=null;observedImport=null;
             View=new RosterBrowserView(RosterBrowserPhase.Closed);
         }
@@ -156,6 +227,15 @@ namespace DisposablePersonnel.Presentation
             var pending=loading;
             if(pending!=null)pending.ContinueWith(t=>{var ignored=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
             loading=null;
+            var career = readingCareer;
+            var cancellation = careerCancellation;
+            if (career != null) _ = career.ContinueWith(t =>
+            {
+                var ignored = t.Exception;
+                cancellation.Dispose();
+            }, TaskScheduler.Default);
+            readingCareer = null;
+            careerCancellation = null;
         }
     }
 }

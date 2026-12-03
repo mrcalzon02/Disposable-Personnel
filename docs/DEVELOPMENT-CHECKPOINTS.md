@@ -50,6 +50,16 @@ With both `DISPOSABLE_PERSONNEL_MISSION_PROBE=1` and `DISPOSABLE_PERSONNEL_SAVE_
 
 These candidates describe the observed active sections. Text sections are represented as UTF-8 from the native string calls. They cannot establish a complete native revision, particularly when previously visited floor bodies were outside the observed operation. The native probe does not write candidate bindings. The portable fixture explicitly confirms the test revision, writes its binding through `RecordVerifiedSaveRevisionAsync`, and checks recovery through `ResumeFromSaveRevisionAsync`.
 
-Installed-game acceptance remains open. The available Core30 workflow compiled an older mod revision against the installed stable build and did not launch Quasimorph. For the next headed pass, inspect a manual save and reload, an autosave and reload, an autosave fallback, and a return to a previously visited floor. Use a disposable campaign and capture the route labels and installed assembly hash.
+Core30 compiled `5c4ba49` against installed Quasimorph stable build `25651594` and produced a five-assembly package and ABI report. That workflow performs compilation only. For the headed pass, use a disposable campaign and capture a manual save and reload, an autosave and reload, an autosave fallback, and a return to a previously visited floor.
+
+`tools/verify_native_save_trace.py` converts local probe logs into a report of observed routes and missing evidence. Give it the tested commit and installed assembly SHA-256. Supply separate trace windows for the new floor, visited floor, fallback and process-restart scenarios so the report can distinguish their observations. It emits only recognized event counts and check outcomes. Save the report alongside headed artifacts and the runner cleanup receipt.
+
+The installed stable code audit identified a candidate for durable raid identity. A confirmed new raid can allocate an opaque raid ID after successful player creation and before the first autosave. Mirror that ID and the campaign lineage ID in the global session and active dungeon body. Require both markers on a successful load and recheck the actual spawned mercenary and supported clone role before presenting a mod-owned label. An interrupted save can pair a session and body from different raids, so one marker alone is insufficient. This adapter and its installed-game acceptance remain open.
+
+## Personnel career and local dialogue
+
+Open **Personnel registry**, then **Career** on a roster row to see verified outcomes and confirmed statistics. Selecting a row projects any committed operations receipts into the personnel database on a worker. A projection interrupted after an operations commit resumes from its persisted cursor. The terminal receipt service ignores floors and resume and requires a verified outcome for an assigned raid. The native result adapter remains open.
+
+Open **Ambience** to load and preview local dialogue using a synthetic speaker. The preview runs on a worker and preserves the last valid catalogue on a bad edit. Rendering dialogue on actual visible actors remains part of the native speech checkpoint.
 
 The walkable Personnel Deck, stock-backed supply calls and recall, and additional audience events have separate acceptance gates. The logistics gate applies before enabling any supply intervention. Streamlabs loyalty and the hosted Twitch viewer panel remain optional extensions.

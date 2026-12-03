@@ -14,6 +14,7 @@ namespace DisposablePersonnel.Mod
     {
         private const string OwnerId = "mrcalzon02.disposablepersonnel";
         private static OfflineImportPanel offlineImport;
+        private static AmbiencePreviewPanel ambiencePreview;
         private static TwitchConnectionPanel twitch;
         private static PersonnelDatabaseFiles databaseFiles;
         private static ServiceRoleCatalog roleCatalog;
@@ -106,17 +107,19 @@ namespace DisposablePersonnel.Mod
                     {
                         new ServiceRole(ServiceRole.CrewId, "Crew", ServiceBranch.Crew, true, true, false)
                     });
-                    string source = Path.Combine(appData, "DisposablePersonnel", "offline-names.txt");
+                    string configuration = Path.Combine(appData, "DisposablePersonnel");
+                    string source = Path.Combine(configuration, "offline-names.txt");
                     databaseFiles = files;
                     roleCatalog = roles;
                     offlineImport = new OfflineImportPanel(files, roles, source);
+                    ambiencePreview = new AmbiencePreviewPanel(Path.Combine(configuration, "ambience-dialog.txt"), source);
                     twitch = CreateTwitchPanel(roles);
                     Application.quitting += StopServices;
                 }
 
                 options = host.gameObject.AddComponent<OfflinePersonnelOptions>();
                 options.Initialize(offlineImport, new RosterBrowser(databaseFiles, roleCatalog, () => offlineImport.ReadIndex),
-                    isVisible, twitch);
+                    isVisible, twitch, ambiencePreview);
                 Debug.Log("[Disposable Personnel] Offline personnel panel attached.");
             }
             catch (Exception)
@@ -165,6 +168,7 @@ namespace DisposablePersonnel.Mod
         private static void StopServices()
         {
             Application.quitting -= StopServices;
+            ambiencePreview.Dismiss();
             _ = twitch.StopAsync();
             _ = offlineImport.StopAsync();
         }

@@ -167,4 +167,70 @@ internal static class RosterBrowserTests
             Directory.Delete(root, true);
         }
     }
+
+    internal static void CareerSelection()
+    {
+        var root = Directory.CreateTempSubdirectory("dp-career-browser-").FullName;
+        var files = PersonnelDatabaseFiles.InApplicationData(root, "channel", "profile");
+        const string clone = "clone.scout";
+        var roles = new ServiceRoleCatalog(new[]
+        {
+            new ServiceRole(ServiceRole.CrewId, "Crew", ServiceBranch.Crew, true, true, false),
+            new ServiceRole(clone, "Scout clone", ServiceBranch.Clone, true, true, true)
+        });
+        try
+        {
+            var first = new PersonnelEntry(files.ChannelId, "first", "First viewer", true, clone, tacticalAllowed: true);
+            var second = new PersonnelEntry(files.ChannelId, "second", "Second viewer", true);
+            using (var owner = files.OpenPersonnel()) owner.ApplyBatch(new[] { first, second }, roles, new Random(4));
+            var key = new DeploymentKey("fixture-lineage", "fixture-raid");
+            using (var operations = files.OpenOperations())
+                Check(operations.RecordAssignment(key, first, roles, clone) == MutationResult.Applied, "Career fixture assignment failed");
+            var service = new MissionResultService(files);
+            var result = new MissionResult(MissionOutcome.Extracted, 0, 21);
+            Check(service.RecordAsync(MissionProgressKind.VerifiedTerminal, key, result).GetAwaiter().GetResult() == MutationResult.Applied,
+                "Career fixture result failed");
+
+            using var browser = new RosterBrowser(files, roles);
+            Check(!browser.OpenCareer(0), "Closed roster accepted a row selection");
+            browser.Open();
+            Ready(browser);
+            Check(!browser.OpenCareer(-1) && !browser.OpenCareer(2), "Invalid career selection was accepted");
+            Check(browser.OpenCareer(0) && browser.OpenCareer(1), "Visible roster rows could not open a career");
+            CareerReady(browser);
+            Check(browser.Career.Alias == second.Alias && browser.Career.Totals.Assigned == 0,
+                "The first request exposed results for the second viewer");
+
+            Check(browser.OpenCareer(0), "First career could not be reopened");
+            CareerReady(browser);
+            var totals = browser.Career.Totals;
+            Check(browser.Career.Alias == first.Alias && totals.Assigned == 1 && totals.Extracted == 1 &&
+                totals.DeploymentsWithKnownKills == 1 && totals.KnownKills == 0 && totals.LongestKnownTurns == 21,
+                "The selected row did not expose its verified results and known zero kills");
+            browser.CloseCareer();
+            Check(browser.Career.Phase == PersonnelCareerPhase.Closed && browser.View.Phase == RosterBrowserPhase.Ready,
+                "Career Back did not preserve the current roster");
+            Check(browser.OpenCareer(0), "Career could not start before closing the roster");
+            browser.Close();
+            browser.Tick();
+            Check(browser.Career.Phase == PersonnelCareerPhase.Closed && browser.Career.Totals == null,
+                "A late career query reopened the closed roster");
+            browser.Open();
+            Ready(browser);
+            Check(browser.OpenCareer(0), "Career could not start after reopening the roster");
+            CareerReady(browser);
+            Check(browser.Career.Totals.Finalized == 1, "Reopening duplicated or lost a projected result");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static void CareerReady(RosterBrowser browser)
+    {
+        Check(SpinWait.SpinUntil(() =>
+        {
+            browser.Tick();
+            return browser.Career.Phase != PersonnelCareerPhase.Loading;
+        }, TimeSpan.FromSeconds(20)), "Career query timed out");
+        Check(browser.Career.Phase == PersonnelCareerPhase.Ready, "Career query failed");
+    }
 }

@@ -21,6 +21,7 @@ namespace DisposablePersonnel.Mod
         private RosterBrowser browser;
         private Text hrStatus, hrFilterLabel;
         private Text[] hrRows;
+        private Button[] hrCareerButtons;
         private Button hrPrevious, hrNext;
         private InputField hrSearch;
         private HrEligibilityFilter hrFilter = HrEligibilityFilter.All;
@@ -31,7 +32,7 @@ namespace DisposablePersonnel.Mod
         private Font font;
 
         internal void Initialize(OfflineImportPanel owner, RosterBrowser rosterBrowser, Func<bool> isVisible,
-            TwitchConnectionPanel twitch)
+            TwitchConnectionPanel twitch, AmbiencePreviewPanel ambience)
         {
             this.isVisible = isVisible ?? throw new ArgumentNullException(nameof(isVisible));
             import = owner;
@@ -72,10 +73,13 @@ namespace DisposablePersonnel.Mod
             start = AddButton(Row(panel, "Import", 12, -188, 125, 30), "Import", StartImport, out _);
             pause = AddButton(Row(panel, "Pause or resume", 145, -188, 132, 30), "Pause", TogglePause, out pauseLabel);
             cancel = AddButton(Row(panel, "Cancel", 285, -188, 137, 30), "Cancel", import.Cancel, out _);
-            AddButton(Row(panel, "Personnel registry", 12, -160, 242, 22), "Personnel registry", OpenRoster, out _);
-            AddButton(Row(panel, "Twitch connections", 262, -160, 160, 22), "Twitch", OpenConnections, out _);
+            AddButton(Row(panel, "Personnel registry", 12, -160, 162, 22), "Personnel registry", OpenRoster, out _);
+            AddButton(Row(panel, "Twitch connections", 182, -160, 112, 22), "Twitch", OpenConnections, out _);
+            AddButton(Row(panel, "Ambience", 302, -160, 120, 22), "Ambience", OpenAmbience, out _);
             BuildRoster();
+            BuildCareer();
             BuildConnections(twitch);
+            BuildAmbience(ambience);
             panel.gameObject.SetActive(false);
         }
 
@@ -100,12 +104,18 @@ namespace DisposablePersonnel.Mod
             AddButton(Row(hrPanel,"Refresh roster",270,-82,248,28),"Refresh",()=>browser.Refresh(),out _);
             hrStatus=AddLabel(Row(hrPanel,"HR status",12,-119,506,23),"",14,TextAnchor.MiddleLeft);
             hrRows=new Text[RosterBrowser.PageSize];
+            hrCareerButtons = new Button[hrRows.Length];
             for(int i=0;i<hrRows.Length;i++)
             {
-                hrRows[i]=AddLabel(Row(hrPanel,"Personnel row "+i,12,-148-i*26,506,23),"",15,TextAnchor.MiddleLeft);
+                int selected = i;
+                float y = -148 - i * 26;
+                hrRows[i]=AddLabel(Row(hrPanel,"Personnel row "+i,12,y,414,23),"",15,TextAnchor.MiddleLeft);
                 hrRows[i].supportRichText=false;
                 hrRows[i].horizontalOverflow=HorizontalWrapMode.Wrap;
                 hrRows[i].verticalOverflow=VerticalWrapMode.Truncate;
+                hrCareerButtons[i] = AddButton(Row(hrPanel,"Career " + i,434,y,84,23),"Career",
+                    () => OpenCareer(selected),out _);
+                hrCareerButtons[i].gameObject.SetActive(false);
             }
             hrPrevious=AddButton(Row(hrPanel,"Previous",12,-365,245,30),"Previous",()=>browser.Previous(),out _);
             hrNext=AddButton(Row(hrPanel,"Next",265,-365,253,30),"Next",()=>browser.Next(),out _);
@@ -120,7 +130,14 @@ namespace DisposablePersonnel.Mod
 
         private void CloseRoster()
         {
-            browser.Close();hrPanel.gameObject.SetActive(false);panel.gameObject.SetActive(true);Refresh();
+            HidePersonnelRegistry();panel.gameObject.SetActive(true);Refresh();
+        }
+
+        private void HidePersonnelRegistry()
+        {
+            browser?.Close();
+            if (hrPanel != null) hrPanel.gameObject.SetActive(false);
+            if (careerPanel != null) careerPanel.gameObject.SetActive(false);
         }
 
         private void ApplyRosterFilter() => browser.SetFilter(hrSearch.text,hrFilter);
@@ -148,7 +165,9 @@ namespace DisposablePersonnel.Mod
                     page.TotalMatches,page.TotalRegistered,page.Rows.Count==0?0:page.Offset+1,page.Offset+page.Rows.Count);
             for(int i=0;i<hrRows.Length;i++)
             {
-                if(page==null||i>=page.Rows.Count){hrRows[i].text="";continue;}
+                bool hasPerson = page != null && i < page.Rows.Count;
+                hrCareerButtons[i].gameObject.SetActive(hasPerson);
+                if(!hasPerson){hrRows[i].text="";continue;}
                 var entry=page.Rows[i];
                 hrRows[i].text=entry.Person.Alias+"   ·   "+(entry.Branch?.ToString()??"Unavailable role")+
                     "   ·   "+(entry.Person.Eligible?"Eligible":"Inactive");
@@ -165,8 +184,9 @@ namespace DisposablePersonnel.Mod
 
         private void Toggle()
         {
-            if (hrPanel.gameObject.activeSelf) { browser.Close(); hrPanel.gameObject.SetActive(false); return; }
+            if (hrPanel.gameObject.activeSelf || careerPanel.gameObject.activeSelf) { HidePersonnelRegistry(); return; }
             if (connectionsPanel.gameObject.activeSelf) { connectionsPanel.gameObject.SetActive(false); return; }
+            if (ambiencePanel.gameObject.activeSelf) { HideAmbience(); return; }
             panel.gameObject.SetActive(!panel.gameObject.activeSelf);
             if (panel.gameObject.activeSelf) Refresh();
         }
@@ -180,22 +200,25 @@ namespace DisposablePersonnel.Mod
             if (!visible)
             {
                 if (panel.gameObject.activeSelf) panel.gameObject.SetActive(false);
-                if (hrPanel.gameObject.activeSelf) { browser.Close(); hrPanel.gameObject.SetActive(false); }
+                if (hrPanel.gameObject.activeSelf || careerPanel.gameObject.activeSelf) HidePersonnelRegistry();
                 if (connectionsPanel.gameObject.activeSelf) connectionsPanel.gameObject.SetActive(false);
+                if (ambiencePanel.gameObject.activeSelf) HideAmbience();
                 return;
             }
             if (panel.gameObject.activeSelf) Refresh();
             if (hrPanel.gameObject.activeSelf) RefreshRoster();
+            if (careerPanel.gameObject.activeSelf) RefreshCareer();
             if (connectionsPanel.gameObject.activeSelf) RefreshConnections();
+            if (ambiencePanel.gameObject.activeSelf) RefreshAmbience();
         }
 
         private void OnDisable()
         {
             if (root != null) root.gameObject.SetActive(false);
             if (panel != null) panel.gameObject.SetActive(false);
-            browser?.Close();
-            if (hrPanel != null) hrPanel.gameObject.SetActive(false);
+            HidePersonnelRegistry();
             if (connectionsPanel != null) connectionsPanel.gameObject.SetActive(false);
+            if (ambiencePanel != null && ambiencePanel.gameObject.activeSelf) HideAmbience();
         }
 
         private void OnDestroy()
