@@ -120,3 +120,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.11 audience-scale performance
 
 [Performance specification](PERFORMANCE.md) is mandatory across W04/W05/W06/W12/W13/W18. W01 adds VisibleSpeechRouter and AudienceRegistrationQueue, bounded worker-owned models for visibility tickets/latest-message routing and staged admission/ack/progress. Use native culling and immutable snapshot publication, separate critical/ordinary/speech lanes, durable idempotent batches and nonmodal progress. Never scan full chat/registry for speech or block simulation on registration. Native/provider/DB integration remains outstanding.
+
+## v0.12: durable finite registration
+
+[Registry persistence](REGISTRY-PERSISTENCE.md) advances W04 with a separate portable persistence assembly, background finite source worker, bounded commits, scope/checksum journal replay, progress snapshots and offline file reader. Explicit live intake, reliable critical transactions, consent changes, retention/compaction/indexed HR and native integration remain. No claim of full W04 acceptance.

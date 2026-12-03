@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DisposablePersonnel.Core;
+using DisposablePersonnel.Persistence;
 
 internal static class Program
 {
@@ -437,9 +438,184 @@ internal static class Program
         Throws<ArgumentOutOfRangeException>(()=>new AudienceRegistrationQueue("fixture-channel",4097,64));
     }
 
+    private static string TempRegistryDirectory()
+    {
+        string path=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"dp-fixture-"+Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void DurableRegistrationAndRecovery()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        try
+        {
+            string role;
+            var catalog=Catalog();
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                var first=store.ApplyBatch(new[]{Person("alden"),Person("rust"),Person("foreign",channel:"foreign")},catalog,new Random(7));
+                Check(first.SequenceEqual(new[]{RegistrationOutcome.Created,RegistrationOutcome.Created,RegistrationOutcome.Rejected}),"First commit");
+                role=store.Find("alden").ServiceRoleId;
+                Check(store.Count==2,"Durable registry count");
+            }
+            long originalLength=new System.IO.FileInfo(path).Length;
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                Check(store.Count==2 && store.Find("alden").ServiceRoleId==role,"Restart role unchanged");
+                var replay=store.ApplyBatch(new[]{Person("alden"),Person("rust")},catalog,new Random(99));
+                Check(replay.All(v=>v==RegistrationOutcome.Unchanged),"Replay idempotent");
+                Check(new System.IO.FileInfo(path).Length==originalLength,"No redundant journal append");
+                var renamed=new PersonnelEntry("fixture-channel","alden","Renamed",true,"bot.fixture",tacticalAllowed:false);
+                Check(store.ApplyBatch(new[]{renamed},catalog,new Random(101)).Single()==RegistrationOutcome.Updated,"Alias updated");
+                Check(store.Find("alden").Alias=="Renamed" && store.Find("alden").ServiceRoleId==role &&
+                    store.Find("alden").TacticalAllowed,"Admission cannot alter role/consent");
+            }
+            long validLength=new System.IO.FileInfo(path).Length;
+            using(var stream=new System.IO.FileStream(path,System.IO.FileMode.Append,System.IO.FileAccess.Write))
+            using(var writer=new System.IO.BinaryWriter(stream))
+            { writer.Write(100); writer.Write(new byte[]{1,2,3}); }
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                Check(store.RecoveredTailBytes==7 && store.Count==2 &&
+                    store.Find("alden").Alias=="Renamed","Partial frame recovery");
+                Check(new System.IO.FileInfo(path).Length==validLength,"Only incomplete suffix removed");
+            }
+            Throws<System.IO.InvalidDataException>(()=>{using(var wrong=PersonnelJournal.Open(path,"fixture-channel","profile-B")){}});
+            Check(new System.IO.FileInfo(path).Length==validLength,"Wrong scope not overwritten");
+            using(var stream=new System.IO.FileStream(path,System.IO.FileMode.Open,System.IO.FileAccess.ReadWrite))
+            {
+                stream.Position=stream.Length-1;
+                int old=stream.ReadByte();
+                stream.Position=stream.Length-1;
+                stream.WriteByte((byte)(old^0xff));
+            }
+            Throws<System.IO.InvalidDataException>(()=>{using(var broken=PersonnelJournal.Open(path,"fixture-channel","profile-A")){}});
+            Check(new System.IO.FileInfo(path).Length==validLength,"Complete corrupt frame not truncated");
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
+    private static void LargeBackgroundRegistration()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        try
+        {
+            var catalog=Catalog();
+            int caller=System.Threading.Thread.CurrentThread.ManagedThreadId;
+            var job=PersonnelImportJob.Start(path,"fixture-channel","profile-A",catalog,()=>
+            {
+                Check(System.Threading.Thread.CurrentThread.ManagedThreadId!=caller,"Source executed off caller");
+                return Enumerable.Range(0,10000).Select(i=>Person("worker-"+i));
+            },10000,64,12);
+            var final=job.Completion.GetAwaiter().GetResult();
+            Check(final.Phase==ImportPhase.Completed && final.Registration.Created==10000 &&
+                final.Registration.Processed==10000 && final.Registration.Pending==0 &&
+                final.RowsRead==10000 && final.PeakPending<=64 && final.Fraction==1.0,"Large committed import");
+            string role;
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            { Check(store.Count==10000,"10k survives reopen"); role=store.Find("worker-5000").ServiceRoleId; }
+            var replay=PersonnelImportJob.Start(path,"fixture-channel","profile-A",catalog,
+                ()=>Enumerable.Range(0,10000).Select(i=>Person("worker-"+i)),10000,64,99).Completion.GetAwaiter().GetResult();
+            Check(replay.Phase==ImportPhase.Completed && replay.Registration.Created==0 &&
+                replay.Registration.Unchanged==10000,"Second import no duplicate creation");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            { Check(store.Count==10000 && store.Find("worker-5000").ServiceRoleId==role,"Reimport no reroll"); }
+            var mixed=PersonnelImportJob.Start(path,"fixture-channel","profile-A",catalog,()=>new[]{
+                Person("worker-0"),Person("worker-0"),Person("wrong",channel:"foreign"),Person("new")
+            },4,4,42).Completion.GetAwaiter().GetResult();
+            Check(mixed.Phase==ImportPhase.Completed && mixed.RowsRead==4 && mixed.DuplicateRows==1 &&
+                mixed.AdmissionRejected==1 && mixed.Registration.Created==1 && mixed.Registration.Unchanged==1 &&
+                mixed.HandledRows==4 && mixed.Fraction==1.0,"Honest skipped/duplicate counts");
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
+    private static IEnumerable<PersonnelEntry> BlockingSource(System.Threading.ManualResetEventSlim entered,
+        System.Threading.ManualResetEventSlim release)
+    {
+        for(int i=0;i<4;i++) yield return Person("before-"+i);
+        entered.Set();
+        if(!release.Wait(TimeSpan.FromSeconds(15))) throw new Exception("Test release timeout");
+        yield return Person("after");
+    }
+
+    private static IEnumerable<PersonnelEntry> FailingSource()
+    {
+        for(int i=0;i<4;i++) yield return Person("committed-"+i);
+        throw new System.IO.IOException("synthetic private path should not appear");
+    }
+
+    private static void RegistrationCancellationAndSourceFailure()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        var catalog=Catalog();
+        try
+        {
+            using(var entered=new System.Threading.ManualResetEventSlim(false))
+            using(var release=new System.Threading.ManualResetEventSlim(false))
+            {
+                var job=PersonnelImportJob.Start(path,"fixture-channel","profile-A",catalog,
+                    ()=>BlockingSource(entered,release),5,4,5);
+                bool reached=entered.Wait(TimeSpan.FromSeconds(15));
+                try
+                {
+                    Check(reached,"Worker reached blocked source after first batch");
+                    Check(!job.Completion.IsCompleted,"Caller can read status during blocked input");
+                    var snapshot=job.Status;
+                    Check(snapshot.Phase!=ImportPhase.Completed,"No premature completion");
+                    job.RequestCancel();
+                }
+                finally { release.Set(); }
+                var result=job.Completion.GetAwaiter().GetResult();
+                Check(result.Phase==ImportPhase.Canceled && result.Registration.Created==4 &&
+                    result.Registration.Pending==1 && result.Fraction<1,"Cancel at batch boundary");
+            }
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==4 && store.Find("after")==null,"Canceled batch not persisted");
+            var failed=PersonnelImportJob.Start(path,"fixture-channel","profile-A",catalog,
+                FailingSource,null,4,7).Completion.GetAwaiter().GetResult();
+            Check(failed.Phase==ImportPhase.Failed && failed.ErrorCode=="source-read" &&
+                failed.Registration.Created==4,"Failure retains prior committed batch");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==8,"Earlier commits survive source failure");
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
+    private static void OfflineFileWorker()
+    {
+        string dir=TempRegistryDirectory();
+        string source=System.IO.Path.Combine(dir,"offline-names.txt");
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        try
+        {
+            Check(OfflineNameFile.Read(source,"fixture-channel",true).Entries.Count==0,"Missing file empty");
+            System.IO.File.WriteAllText(source,"# roster\nAlden\nalden\nRustbucket\n<invalid>\n",new System.Text.UTF8Encoding(true));
+            var import=OfflineNameFile.Read(source,"fixture-channel",true);
+            Check(import.Entries.Count==2 && import.DuplicateCount==1 && import.InvalidLines.Single()==5,"Actual UTF8 file");
+            var job=PersonnelImportJob.Start(path,"fixture-channel","profile-A",Catalog(),
+                ()=>OfflineNameFile.Read(source,"fixture-channel",true).Entries,null,4,6);
+            var result=job.Completion.GetAwaiter().GetResult();
+            Check(result.Phase==ImportPhase.Completed && result.TotalRows==2 && result.Registration.Created==2,"Offline worker commit");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==2 && store.Find(import.Entries[0].ViewerId).Source==PersonnelSource.Offline,"Offline namespace retained");
+            System.IO.File.WriteAllBytes(source,new byte[]{0xff,0xfe,0xff});
+            var failure=PersonnelImportJob.Start(path,"fixture-channel","profile-A",Catalog(),
+                ()=>OfflineNameFile.Read(source,"fixture-channel",true).Entries).Completion.GetAwaiter().GetResult();
+            Check(failure.Phase==ImportPhase.Failed && failure.ErrorCode=="source-read","Invalid UTF8 fails safely");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==2,"Invalid file does not erase registry");
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker };
         int failed = 0;
         foreach (var test in cases)
         {

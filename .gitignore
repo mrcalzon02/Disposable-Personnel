@@ -27,3 +27,7 @@ runtime-data/
 local-data/
 # Locally acquired proprietary game references
 game-references/
+
+# Local personnel journal (keep outside repository)
+registry.bin
+*.dpreg

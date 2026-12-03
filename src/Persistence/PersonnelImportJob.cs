@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using DisposablePersonnel.Core;
+
+namespace DisposablePersonnel.Persistence
+{
+    public enum ImportPhase { Opening, Reading, Processing, Completed, Canceled, Failed }
+
+    // Immutable snapshot; safe to read on the game thread without taking a lock.
+    public sealed class PersonnelImportStatus
+    {
+        public ImportPhase Phase { get; }
+        public RegistrationProgress Registration { get; }
+        public long RowsRead { get; }
+        public long AdmissionRejected { get; }
+        public long DuplicateRows { get; }
+        public long? TotalRows { get; }
+        public long RecoveredTailBytes { get; }
+        public string ErrorCode { get; }
+        public int PeakPending { get; }
+        public long HandledRows => Registration.Processed+AdmissionRejected+DuplicateRows;
+        public double? Fraction => Phase==ImportPhase.Completed?1.0:
+            TotalRows.HasValue && TotalRows.Value>0
+                ? (double?)Math.Min(0.999,(double)HandledRows/TotalRows.Value) : null;
+        internal PersonnelImportStatus(ImportPhase phase,RegistrationProgress registration,long rowsRead,
+            long admissionRejected,long duplicateRows,long? totalRows,long recoveredTailBytes,int peakPending,string errorCode)
+        {
+            Phase=phase; Registration=registration; RowsRead=rowsRead; AdmissionRejected=admissionRejected;
+            DuplicateRows=duplicateRows; TotalRows=totalRows; RecoveredTailBytes=recoveredTailBytes;
+            PeakPending=peakPending; ErrorCode=errorCode;
+        }
+    }
+
+    // Finite source worker. Source enumeration and all journal I/O occur on a
+    // single background task; poll Status, never Wait/Result on the game thread.
+    // Cancellation is cooperative between source reads and committed batches.
+    // No live provider inbox, Unity calls, loyalty transactions or sync UI callbacks.
+    public sealed class PersonnelImportJob
+    {
+        private PersonnelImportStatus status;
+        private int cancelRequested;
+        private readonly AudienceRegistrationQueue queue;
+        private readonly long? knownTotal;
+        private long read, skipped, duplicateRows, recoveredTail;
+        private int peakPending;
+        private readonly Stopwatch clock=new Stopwatch();
+        private long lastPublished=-250;
+        public Task<PersonnelImportStatus> Completion { get; }
+        public PersonnelImportStatus Status => Volatile.Read(ref status);
+
+        private PersonnelImportJob(string path,string channel,string profile,ServiceRoleCatalog catalog,
+            Func<IEnumerable<PersonnelEntry>> source,long? knownTotal,int batchSize,int seed)
+        {
+            this.knownTotal=knownTotal;
+            queue=new AudienceRegistrationQueue(channel,batchSize,batchSize);
+            status=Snapshot(ImportPhase.Opening,null);
+            Completion=Task.Run(()=>Run(path,channel,profile,catalog,source,seed));
+        }
+
+        public static PersonnelImportJob Start(string trustedPath,string channelId,string profileId,
+            ServiceRoleCatalog catalog,Func<IEnumerable<PersonnelEntry>> source,
+            long? knownTotal=null,int batchSize=64,int? deterministicSeed=null)
+        {
+            if(catalog==null) throw new ArgumentNullException(nameof(catalog));
+            if(source==null) throw new ArgumentNullException(nameof(source));
+            if(knownTotal.HasValue && knownTotal.Value<0) throw new ArgumentOutOfRangeException(nameof(knownTotal));
+            return new PersonnelImportJob(trustedPath,channelId,profileId,catalog,source,knownTotal,
+                batchSize,deterministicSeed??Guid.NewGuid().GetHashCode());
+        }
+
+        public void RequestCancel() { Interlocked.Exchange(ref cancelRequested,1); }
+        private bool Canceled => Volatile.Read(ref cancelRequested)!=0;
+
+        private PersonnelImportStatus Snapshot(ImportPhase phase,string error)
+        {
+            var progress=queue.Progress();
+            long? total=progress.SourceComplete?read:
+                (knownTotal.HasValue && knownTotal.Value>=read?knownTotal:null);
+            return new PersonnelImportStatus(phase,progress,read,skipped,duplicateRows,total,recoveredTail,peakPending,error);
+        }
+
+        private PersonnelImportStatus Publish(ImportPhase phase,string error=null,bool force=false)
+        {
+            if(!force && clock.ElapsedMilliseconds-lastPublished<250) return Status;
+            var next=Snapshot(phase,error);
+            Volatile.Write(ref status,next);
+            lastPublished=clock.ElapsedMilliseconds;
+            return next;
+        }
+
+        private PersonnelImportStatus Run(string path,string channel,string profile,
+            ServiceRoleCatalog catalog,Func<IEnumerable<PersonnelEntry>> source,int seed)
+        {
+            clock.Start();
+            string phaseError="registry-open";
+            bool exhausted=false;
+            try
+            {
+                if(Canceled) return Publish(ImportPhase.Canceled,force:true);
+                using(var store=PersonnelJournal.Open(path,channel,profile))
+                {
+                    recoveredTail=store.RecoveredTailBytes;
+                    phaseError="source-read";
+                    Publish(ImportPhase.Reading,force:true);
+                    var random=new Random(seed);
+                    var enumerable=source();
+                    if(enumerable==null) throw new InvalidOperationException("Missing source.");
+                    using(var iterator=enumerable.GetEnumerator())
+                    {
+                        while(!exhausted && !Canceled)
+                        {
+                            phaseError="source-read";
+                            // Read at most one batch of input rows. Invalid/duplicate
+                            // rows cannot force an unbounded fill loop.
+                            for(int i=0;i<queue.BatchSize && !Canceled;i++)
+                            {
+                                if(!iterator.MoveNext())
+                                {
+                                    exhausted=true;
+                                    queue.SealSource();
+                                    break;
+                                }
+                                read++;
+                                var admitted=queue.TryEnqueue(iterator.Current);
+                                switch(admitted)
+                                {
+                                    case RegistrationAdmission.Queued: break;
+                                    case RegistrationAdmission.Coalesced: duplicateRows++; break;
+                                    case RegistrationAdmission.Rejected: skipped++; break;
+                                    default: throw new InvalidOperationException("Unexpected import admission.");
+                                }
+                            }
+                            peakPending=Math.Max(peakPending,queue.Progress().Pending);
+                            Publish(ImportPhase.Reading);
+                            if(Canceled) break;
+                            var batch=queue.TakeBatch();
+                            if(batch==null) continue;
+                            phaseError="registry-write";
+                            Publish(ImportPhase.Processing);
+                            var outcomes=store.ApplyBatch(batch.Candidates,catalog,random);
+                            if(!queue.Acknowledge(batch,outcomes)) throw new InvalidOperationException("Batch acknowledgement failed.");
+                            Publish(ImportPhase.Processing);
+                        }
+                    }
+                    phaseError="registry-close";
+                }
+                if(exhausted && queue.Progress().Complete) return Publish(ImportPhase.Completed,force:true);
+                return Publish(ImportPhase.Canceled,force:true);
+            }
+            catch(Exception)
+            {
+                // Don't export exception text, paths, names or payloads to UI/logs.
+                // Previously committed frames remain; ambiguous final write is
+                // reconciled by opening/replaying the journal before another run.
+                return Publish(ImportPhase.Failed,phaseError,force:true);
+            }
+        }
+    }
+}

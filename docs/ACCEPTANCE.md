@@ -63,3 +63,7 @@ See [Ambience Dialog](AMBIENCE-DIALOG.md). Verify portable parser and scheduler 
 ## Audience-scale performance gate (v0.11)
 
 See [performance specification](PERFORMANCE.md). Require visibility-only fresh speech, no offscreen backlog, separate bounded admission and critical lanes, responsive 2k/10k-person registration with honest processing progress, native actor cap and measured frame/turn/memory evidence. Portable VisibilityGatedSpeech and BoundedAudienceRegistration fixtures exercise reference models only; actual native culling, threaded persistence and headed UI proof remain mandatory.
+
+## Durable finite registration fixtures (v0.12)
+
+See [registry persistence](REGISTRY-PERSISTENCE.md). Verify temporary-file commit/reopen, 10k import and replay, bounded batches, cancellation, corrupt vs incomplete suffix, scope isolation, UTF-8 and source failure. Native progress UI, real game-thread timing and provider/critical transaction gates remain outstanding.

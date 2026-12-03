@@ -58,3 +58,7 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Audience-scale performance (v0.11)
 
 [Performance specification](docs/PERFORMANCE.md): visible-only speech tickets and bounded latest-message routing, progressive background personnel admission and real progress counters. Portable models compile independently of the game; actual provider intake, DB worker, native culling, progress UI and headed profiling remain required.
+
+### Progressive registration storage (v0.12)
+
+[Registry persistence](docs/REGISTRY-PERSISTENCE.md) adds a real background finite-import worker, checksummed local batch journal, immutable progress and offline UTF-8 file reading. Initial roles survive restarts and repeated import. Portable tests run synthetic files; native progress rendering, live intake, consent/transfer transactions, indexed HR and actual runtime integration remain outstanding.

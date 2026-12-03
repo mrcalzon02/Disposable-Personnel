@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'src/Core/**'
+      - 'src/Persistence/**'
       - 'tests/Core.Tests/**'
       - '.github/workflows/core.yml'
   workflow_dispatch:
