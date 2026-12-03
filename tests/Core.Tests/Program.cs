@@ -721,9 +721,126 @@ internal static class Program
         finally { System.IO.Directory.Delete(dir,true); }
     }
 
+    private static PreferenceCommand Pref(string viewer,string op,long revision,PreferenceAction action,
+        string role=null,string receipt=null,int quote=0,int verified=0,string profile="profile-A") =>
+        new PreferenceCommand("fixture-channel",profile,viewer,op,revision,action,role,
+            receipt==null?null:"fixture-provider",receipt,quote,verified);
+
+    private static void DurablePersonnelPreferences()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        try
+        {
+            var catalog=Catalog();
+            var local=OfflineNames.Parse("fixture-channel","Local",true).Entries.Single();
+            PersonnelReadIndex initial;
+            var crew=Pref("alden","crew",1,PreferenceAction.ChooseCrew);
+            var swap=Pref("alden","swap",2,PreferenceAction.VerifiedTransfer,"bot.fixture","receipt-1",100,100);
+            var retire=Pref("alden","retire",3,PreferenceAction.Retire);
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                store.ApplyBatch(new[]{Person("alden"),Person("other"),local},catalog,new Random(11));
+                initial=store.CreateReadIndex(catalog);
+                Check(initial.FindPreference("alden").Revision==1,"Legacy registration revision");
+                Check(store.ApplyPreference(crew)==PreferenceOutcome.Applied,"Free crew");
+                Check(store.ApplyPreference(crew)==PreferenceOutcome.Duplicate,"Free duplicate");
+                Check(store.ApplyPreference(Pref("alden","crew",2,PreferenceAction.Retire))==PreferenceOutcome.Conflict,"Operation collision");
+                Check(store.ApplyPreference(Pref("alden","wrong-cost",2,PreferenceAction.VerifiedTransfer,
+                    "bot.fixture","cost",100,99),catalog)==PreferenceOutcome.Rejected,"Exact verified cost");
+                Check(store.ApplyPreference(Pref("alden","unavailable",2,PreferenceAction.VerifiedTransfer,
+                    "bot.missing","missing",100,100),catalog)==PreferenceOutcome.ReconciliationRequired,"Unavailable paid target");
+                Check(store.ApplyPreference(swap,catalog)==PreferenceOutcome.Applied,"Transfer committed");
+                Check(store.FindPreference("alden").Person.ServiceRoleId=="bot.fixture"&&
+                    store.FindPreference("alden").Revision==3,"Role and revision");
+                Check(store.ApplyPreference(retire)==PreferenceOutcome.Applied,"Retired");
+                Check(store.ApplyBatch(new[]{Person("alden",alias:"Stale chat")},catalog,new Random(22)).Single()==RegistrationOutcome.Rejected,
+                    "Chat cannot revive");
+                Check(store.ApplyPreference(Pref(local.ViewerId,"local-role",1,PreferenceAction.SetOfflineRole,"clone.fixture"),catalog)==PreferenceOutcome.Applied,
+                    "Offline free role");
+                Check(store.ApplyPreference(Pref(local.ViewerId,"local-paid",2,PreferenceAction.VerifiedTransfer,
+                    "bot.fixture","local-paid",100,100),catalog)==PreferenceOutcome.ReconciliationRequired,"Offline paid rejected");
+            }
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                var state=store.FindPreference("alden");
+                Check(state.Revision==4&&!state.Person.Eligible&&!state.Person.TacticalAllowed&&
+                    state.Person.ServiceRoleId=="bot.fixture","Retirement and role survive restart");
+                Check(store.ApplyPreference(swap,catalog)==PreferenceOutcome.Duplicate,"Paid receipt survives restart");
+                Check(store.ApplyPreference(retire)==PreferenceOutcome.Duplicate,"Retire receipt survives restart");
+                Check(store.ApplyPreference(Pref("other","reused",1,PreferenceAction.VerifiedTransfer,
+                    "bot.fixture","receipt-1",100,100),catalog)==PreferenceOutcome.Conflict,"Receipt cannot be reused");
+                Check(store.ApplyPreference(Pref("alden","stale-swap",3,PreferenceAction.VerifiedTransfer,
+                    "clone.fixture","receipt-2",100,100),catalog)==PreferenceOutcome.ReconciliationRequired,"Stale paid receipt");
+                Check(store.ApplyPreference(Pref("alden","stale-free",3,PreferenceAction.AllowTactical))==PreferenceOutcome.Stale,"Stale free command");
+                Check(store.ApplyPreference(Pref("alden","foreign",4,PreferenceAction.Reenlist,profile:"foreign"))==PreferenceOutcome.Rejected,"Profile scope");
+                Check(store.FindPreference(local.ViewerId).Person.ServiceRoleId=="clone.fixture","Offline role persisted");
+                var inactive=store.CreateReadIndex(catalog);
+                using(var worker=new HrQueryWorker("fixture-channel","profile-A"))
+                {
+                    var page=AwaitHr(worker,worker.Submit(inactive,new HrCriteria(eligibility:HrEligibilityFilter.Inactive))).Page;
+                    Check(page.Rows.Count==1&&page.Rows[0].Person.ViewerId=="alden"&&page.Rows[0].PreferenceRevision==4,"HR retired filter and revision");
+                }
+                Check(initial.FindPreference("alden").Revision==1&&initial.Find("alden").Eligible,"Old index immutable");
+                Check(store.ApplyPreference(Pref("alden","reenlist",4,PreferenceAction.Reenlist))==PreferenceOutcome.Applied,"Explicit re-enlist");
+                state=store.FindPreference("alden");
+                Check(state.Person.Eligible&&!state.Person.TacticalAllowed&&state.Revision==5,"Reenlist does not restore combat consent");
+                Check(store.ApplyPreference(Pref("alden","consent",5,PreferenceAction.AllowTactical))==PreferenceOutcome.Applied,"Explicit combat opt-in");
+                Check(store.ApplyBatch(new[]{Person("alden",alias:"Renamed")},catalog,new Random(45)).Single()==RegistrationOutcome.Updated,
+                    "Alias update");
+                Check(store.FindPreference("alden").Revision==6&&store.Find("alden").ServiceRoleId=="bot.fixture","Rename preserves quote");
+                Check(store.ApplyPreference(Pref("alden","withdraw",6,PreferenceAction.DisallowTactical))==PreferenceOutcome.Applied,
+                    "Withdraw consent");
+            }
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                var state=store.FindPreference("alden");
+                Check(state.Revision==7&&state.Person.Eligible&&!state.Person.TacticalAllowed&&state.Person.Alias=="Renamed",
+                    "Mixed registration/transaction frames replay");
+                Check(!catalog.CanBindTactical(state.Person,"bot.fixture",ServiceBranch.Bot),"No tactical binding after withdrawal");
+                Check(store.ApplyPreference(swap,catalog)==PreferenceOutcome.Duplicate&&store.FindPreference("alden").Revision==7,
+                    "Old receipt cannot undo newer decisions");
+            }
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
+    private static void PreferenceJournalInterruptedFrame()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        try
+        {
+            var catalog=Catalog();
+            long before,after;
+            var command=Pref("alden","retire",1,PreferenceAction.Retire);
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                store.ApplyBatch(new[]{Person("alden")},catalog,new Random(10));
+                before=new System.IO.FileInfo(path).Length;
+                Check(store.ApplyPreference(command)==PreferenceOutcome.Applied,"Append preference frame");
+                after=new System.IO.FileInfo(path).Length;
+            }
+            Check(after>before+1,"Frame appended");
+            // Synthetic interrupted write: truncate only fixture's final frame.
+            using(var f=new System.IO.FileStream(path,System.IO.FileMode.Open,System.IO.FileAccess.Write))
+                f.SetLength(after-1);
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                Check(store.RecoveredTailBytes==after-before-1&&store.FindPreference("alden").Revision==1&&store.Find("alden").Eligible,
+                    "Incomplete preference frame never partially applies");
+                Check(store.ApplyPreference(command)==PreferenceOutcome.Applied,"Retry after known incomplete frame");
+            }
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(!store.Find("alden").Eligible&&store.FindPreference("alden").Revision==2&&
+                    store.ApplyPreference(command)==PreferenceOutcome.Duplicate,"Reconciled receipt");
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame };
         int failed = 0;
         foreach (var test in cases)
         {

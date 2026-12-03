@@ -66,3 +66,7 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Human Resources search foundation (v0.13)
 
 [HR query and snapshots](docs/HR-QUERY.md) adds immutable committed roster indexes, background latest-only searches, role/source/presence filters, cached paging and read access during ongoing imports. Native terminal and dossier rendering remain outstanding.
+
+### Durable preferences (v0.14)
+
+[Personnel preferences](docs/PERSONNEL-PREFERENCES.md) adds journaled free role/consent/retirement actions and verified-transfer receipt replay, with revisions in HR snapshots. No actual provider debit or game integration; global settlement, reliable worker dispatch and native controls remain pending.

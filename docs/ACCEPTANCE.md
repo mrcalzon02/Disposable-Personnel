@@ -71,3 +71,7 @@ See [registry persistence](REGISTRY-PERSISTENCE.md). Verify temporary-file commi
 ## HR query qualification (v0.13)
 
 See [HR query](HR-QUERY.md). Portable IndexedHrSearchAndPaging and HrWhileImporting fixtures exercise 10k records, bounded pages, cached filters, latest-only query and scope, immutable revisions and query while journal remains locked by an active import. Native input, UI virtualization, actual actor presence and frame timing still require headed proof.
+
+## Durable preference qualification (v0.14)
+
+See [Personnel preferences](PERSONNEL-PREFERENCES.md). Synthetic DurablePersonnelPreferences and PreferenceJournalInterruptedFrame exercise applied receipt replay, revision-bound role and consent changes, inactive records, legacy/extended frames and incomplete-frame recovery. No actual provider debit, global receipt settlement or native UI acceptance implied.

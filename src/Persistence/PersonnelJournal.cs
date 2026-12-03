@@ -10,7 +10,7 @@ namespace DisposablePersonnel.Persistence
     // Local single-owner append-only registry. A frame is one changed-row batch.
     // The file contains personnel metadata, not credentials, raw chat or game saves.
     // No Unity references. Open/replay/read/write/dispose on the persistence worker.
-    public sealed class PersonnelJournal : IDisposable
+    public sealed partial class PersonnelJournal : IDisposable
     {
         private static readonly byte[] Magic = Encoding.ASCII.GetBytes("DPREG001");
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false,true);
@@ -32,7 +32,7 @@ namespace DisposablePersonnel.Persistence
         {
             EnsureUsable();
             if(catalog==null) throw new ArgumentNullException(nameof(catalog));
-            return new PersonnelReadIndex(ChannelId,ProfileId,revision,rows.Values,catalog);
+            return new PersonnelReadIndex(ChannelId,ProfileId,revision,rows.Values,catalog,preferenceRevisions);
         }
 
         private PersonnelJournal(FileStream stream,string channelId,string profileId)
@@ -133,7 +133,7 @@ namespace DisposablePersonnel.Persistence
                     byte[] checksum=Exact(reader,32);
                     if(!EqualBytes(Hash(payload),checksum))
                         throw new InvalidDataException("Registry checksum mismatch.");
-                    foreach(var row in Decode(payload)) rows[row.ViewerId]=row;
+                    ReplayFrame(payload);
                     revision=checked(revision+1);
                 }
             }
@@ -269,6 +269,13 @@ namespace DisposablePersonnel.Persistence
                 }
                 payload=memory.ToArray();
             }
+            AppendFrame(payload);
+            foreach(var row in changed.Values) rows[row.ViewerId]=row;
+            revision=checked(revision+1);
+        }
+
+        private void AppendFrame(byte[] payload)
+        {
             if(payload.Length>MaximumFrameBytes || stream.Length+4L+payload.Length+32>MaximumFileBytes)
                 throw new IOException("Registry resource limit reached.");
             byte[] checksum=Hash(payload);
@@ -289,8 +296,6 @@ namespace DisposablePersonnel.Persistence
                 faulted=true; // reopen before any further write; do not blindly retry
                 throw;
             }
-            foreach(var row in changed.Values) rows[row.ViewerId]=row;
-            revision=checked(revision+1);
         }
 
         public void Dispose()

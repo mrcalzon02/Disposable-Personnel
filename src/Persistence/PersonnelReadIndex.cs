@@ -65,8 +65,9 @@ namespace DisposablePersonnel.Persistence
         public PersonnelEntry Person { get; }
         public ServiceBranch? Branch { get; }
         public bool? Aboard { get; }
-        internal HrRow(PersonnelEntry person,ServiceBranch? branch,bool? aboard)
-        { Person=person; Branch=branch; Aboard=aboard; }
+        public long PreferenceRevision { get; }
+        internal HrRow(PersonnelEntry person,ServiceBranch? branch,bool? aboard,long preferenceRevision)
+        { Person=person; Branch=branch; Aboard=aboard; PreferenceRevision=preferenceRevision; }
     }
 
     public sealed class HrPage
@@ -96,6 +97,7 @@ namespace DisposablePersonnel.Persistence
     {
         private readonly PersonnelEntry[] rows;
         private readonly ServiceBranch?[] branches;
+        private readonly long[] preferenceRevisions;
         private readonly Dictionary<string,int> byId=new Dictionary<string,int>(StringComparer.Ordinal);
         private readonly Dictionary<string,List<int>> byRole=new Dictionary<string,List<int>>(StringComparer.Ordinal);
         private readonly Dictionary<PersonnelSource,List<int>> bySource=new Dictionary<PersonnelSource,List<int>>();
@@ -107,7 +109,7 @@ namespace DisposablePersonnel.Persistence
         public int EligibleCount { get; }
 
         internal PersonnelReadIndex(string channel,string profile,long revision,
-            IEnumerable<PersonnelEntry> source,ServiceRoleCatalog catalog)
+            IEnumerable<PersonnelEntry> source,ServiceRoleCatalog catalog,IReadOnlyDictionary<string,long> revisions)
         {
             ChannelId=channel; ProfileId=profile; JournalRevision=revision;
             var sorted=new List<PersonnelEntry>(source);
@@ -116,10 +118,13 @@ namespace DisposablePersonnel.Persistence
                 return name!=0?name:StringComparer.Ordinal.Compare(a.ViewerId,b.ViewerId);
             });
             rows=sorted.ToArray(); branches=new ServiceBranch?[rows.Length];
+            preferenceRevisions=new long[rows.Length];
             int eligible=0;
             for(int i=0;i<rows.Length;i++)
             {
                 var row=rows[i];
+                long version;
+                preferenceRevisions[i]=revisions.TryGetValue(row.ViewerId,out version)?version:1;
                 byId.Add(row.ViewerId,i);
                 Add(bySource,row.Source,i);
                 if(row.ServiceRoleId!=null)
@@ -150,6 +155,12 @@ namespace DisposablePersonnel.Persistence
         {
             int index;
             return id!=null&&byId.TryGetValue(id,out index)?rows[index]:null;
+        }
+
+        public PersonnelPreferenceSnapshot FindPreference(string id)
+        {
+            int i;
+            return id!=null&&byId.TryGetValue(id,out i)?new PersonnelPreferenceSnapshot(rows[i],preferenceRevisions[i]):null;
         }
 
         internal sealed class Matches
@@ -205,7 +216,7 @@ namespace DisposablePersonnel.Persistence
             {
                 int i=matches.Positions[n];
                 bool? aboard=criteria.Presence==null?(bool?)null:criteria.Presence.Contains(rows[i].ViewerId);
-                result.Add(new HrRow(rows[i],branches[i],aboard));
+                result.Add(new HrRow(rows[i],branches[i],aboard,preferenceRevisions[i]));
             }
             return new HrPage(result,rows.Length,total,actual,size,reused?0:matches.Examined,reused);
         }

@@ -128,3 +128,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.13: Human Resources read model
 
 [HR query](HR-QUERY.md) advances W04/W12: worker-published committed PersonnelReadIndex, indexed role/source/branch candidates, latest-only HrQueryWorker, cached page results, actual-presence snapshot contract and close/cancellation. Native terminal, durable history/preferences, live provider intake and headed evidence remain separate gates.
+
+## v0.14: durable preferences
+
+[Personnel preferences](PERSONNEL-PREFERENCES.md) extends W04 with revision-bound explicit commands in the registry journal, applied receipt replay and immutable HR preference revisions. Legacy frames read; older readers fail closed on extended frames. Live coordinator, cross-profile provider settlement, unresolved receipt ledger, consent/moderation authorization and native UI remain separate gates.
