@@ -59,3 +59,7 @@ Additional portable groups: ServiceRolePreferences and OfflineNameSources. Requi
 ## Default Ambience Dialog qualification
 
 See [Ambience Dialog](AMBIENCE-DIALOG.md). Verify portable parser and scheduler fixture groups; then native offline names and correct bound bubble rendering, visibility/scene/expiry and safe clearing, no provider effects, no extra actors, editable import and isolated preview. No native acceptance inferred from pure tests.
+
+## Audience-scale performance gate (v0.11)
+
+See [performance specification](PERFORMANCE.md). Require visibility-only fresh speech, no offscreen backlog, separate bounded admission and critical lanes, responsive 2k/10k-person registration with honest processing progress, native actor cap and measured frame/turn/memory evidence. Portable VisibilityGatedSpeech and BoundedAudienceRegistration fixtures exercise reference models only; actual native culling, threaded persistence and headed UI proof remain mandatory.

@@ -328,9 +328,118 @@ internal static class Program
         Check(noDeck.Evaluate(1000,false,true,null,null).Decision==AmbienceDecision.Inactive,"Context toggle");
     }
 
+    private static void VisibilityGatedSpeech()
+    {
+        var router = new VisibleSpeechRouter("fixture-channel",8000,3000);
+        var a = new VisibleSpeechActor("actor-a",Person("a"));
+        var b = new VisibleSpeechActor("actor-b",Person("b",alias:"a"));
+        var offline = new VisibleSpeechActor("actor-local",OfflineNames.Parse("fixture-channel","Alden",true).Entries[0]);
+        Check(router.ReplaceVisibility("deck",1,1000,true,new[]{a,b,offline}),"Visibility snapshot");
+        Check(router.VisibleCount==2,"Only Twitch speaker targets");
+        Check(router.Match("fixture-channel","a",999,1001)==null,"No previsibility history");
+        Check(router.Match("foreign","a",1001,1001)==null,"Wrong channel");
+        Check(router.Match("fixture-channel","a",1001,9001)==null,"Expired");
+        for (int i=0;i<10000;i++)
+            Check(router.Match("fixture-channel","offscreen-"+i,1001,1001)==null,"Offscreen metadata rejected");
+        Check(router.PendingCount==0,"No offscreen storage");
+        var ticket = router.Match("fixture-channel","a",1001,1001);
+        Check(ticket!=null && ticket.ActorId=="actor-a","Match immutable ID");
+        Check(!router.Offer(ticket,"command","!enlist",1001,1001),"No command speech");
+        Check(!router.Offer(ticket,"markup","<b>bad</b>",1001,1001),"No markup");
+        Check(router.Offer(ticket,"m1","First",1001,1001),"First");
+        Check(router.Offer(ticket,"m2","Newest",1002,1002),"Replace");
+        Check(!router.Offer(ticket,"late","Late",1001,1003),"No older message");
+        Check(router.PendingCount==1,"Single latest per speaker");
+        Check(router.ReplaceVisibility("deck",2,1010,true,new[]{a,b}),"Unchanged binding");
+        Check(ReferenceEquals(ticket,router.Match("fixture-channel","a",1010,1010)),"No unnecessary visibility reset");
+        var displayed = router.Drain(1010,4).Single();
+        Check(displayed.Text=="Newest" && router.CanPresent(displayed,1010),"Latest only");
+        Check(router.Offer(ticket,"m3","During cooldown",1020,1020),"Bounded pending");
+        Check(router.Drain(1020,4).Count==0,"Cooldown");
+        router.DeleteMessage("m2");
+        Check(!router.CanPresent(displayed,1020),"Moderation clear");
+        router.ReplaceVisibility("deck",3,1030,true,new[]{b});
+        Check(router.PendingCount==0 && router.Match("fixture-channel","a",1031,1031)==null,"Offscreen clears");
+        Check(!router.Offer(ticket,"m4","Old ticket",1031,1031),"Stale ticket");
+        router.ReplaceVisibility("deck",4,1040,true,new[]{a,b});
+        Check(router.Match("fixture-channel","a",1039,1041)==null,"No offscreen backlog on return");
+        var next = router.Match("fixture-channel","a",1041,1041);
+        Check(next!=null && !ReferenceEquals(ticket,next),"Fresh visibility epoch");
+        Check(!router.ReplaceVisibility("deck",3,1042,true,new[]{b}),"Stale snapshot ignored");
+        Check(router.Offer(next,"fresh","Fresh",1041,1041),"Fresh message");
+        router.ReplaceVisibility("mission",5,1050,true,new[]{a});
+        Check(router.PendingCount==0 && !router.Offer(next,"wrong-scene","Old",1051,1051),"Scene isolation");
+        router.ReplaceVisibility("mission",6,1060,false,new[]{a});
+        Check(router.VisibleCount==0,"Disabled clears");
+        Check(!router.ReplaceVisibility("mission",7,1070,true,new[]{a,a}) && router.VisibleCount==0,"Duplicate snapshot fails closed");
+        var crowded = Enumerable.Range(0,50).Select(i=>new VisibleSpeechActor("actor-"+i,Person("id-"+i))).ToArray();
+        Check(router.ReplaceVisibility("deck2",8,2000,true,crowded),"Fifty targets");
+        foreach (var actor in crowded)
+        {
+            var target=router.Match("fixture-channel",actor.Person.ViewerId,2001,2001);
+            Check(router.Offer(target,"message-"+actor.ActorId,"Hello",2001,2001),"Bounded speech");
+            Check(router.Offer(target,"new-"+actor.ActorId,"Latest",2002,2002),"Latest coalesced");
+        }
+        Check(router.PendingCount==50 && router.Drain(2003,4).Count==4,"Drain cap");
+        Check(router.PendingCount==46 && router.Drain(2004,0).Count==0,"Renderer budget");
+        Check(router.Drain(10002,4).Count==0 && router.PendingCount==0,"Stale pending expires");
+        Check(!router.ReplaceVisibility("deck3",9,11000,true,crowded.Concat(new[]{a}).ToArray()) &&
+            router.VisibleCount==0,"Over-limit snapshot rejected");
+    }
+
+    private static void BoundedAudienceRegistration()
+    {
+        var queue = new AudienceRegistrationQueue("fixture-channel",128,32,2000);
+        Check(queue.Progress().Total==2000 && queue.Progress().Processed==0,"Known import progress");
+        Check(queue.TryEnqueue(Person("foreign",channel:"other"))==RegistrationAdmission.Rejected,"Foreign rejected");
+        for(int i=0;i<128;i++)
+            Check(queue.TryEnqueue(Person("person-"+i))==RegistrationAdmission.Queued,"Queue capacity");
+        Check(queue.TryEnqueue(Person("person-0"))==RegistrationAdmission.Coalesced,"Dedup before full");
+        Check(queue.TryEnqueue(Person("person-128"))==RegistrationAdmission.Full,"Backpressure");
+        var batch=queue.TakeBatch();
+        Check(batch.Candidates.Count==32 && queue.Progress().Pending==128,"In-flight counted");
+        Check(queue.TakeBatch()==null && ReferenceEquals(batch,queue.InFlight),"No concurrent batches");
+        Check(queue.TryEnqueue(Person("person-0"))==RegistrationAdmission.Coalesced,"In-flight coalescing");
+        Check(!queue.Acknowledge(batch,new[]{RegistrationOutcome.Created}) && queue.Progress().Processed==0,"No false progress");
+        Check(queue.Acknowledge(batch,Enumerable.Repeat(RegistrationOutcome.Created,32).ToArray()),"Verified batch ack");
+        Check(!queue.Acknowledge(batch,Enumerable.Repeat(RegistrationOutcome.Created,32).ToArray()),"Duplicate ack");
+        Check(queue.Progress().Pending==96 && queue.Progress().Created==32,"Actual processed counts");
+        int next=128;
+        while(next<2000 || queue.Progress().Pending>0)
+        {
+            while(next<2000)
+            {
+                var result=queue.TryEnqueue(Person("person-"+next));
+                if(result==RegistrationAdmission.Full) break;
+                Check(result==RegistrationAdmission.Queued,"Resume same page");
+                next++;
+            }
+            if(next==2000) queue.SealSource();
+            var work=queue.TakeBatch();
+            if(work==null) break;
+            Check(work.Candidates.Count<=32 && queue.Progress().Pending<=128,"Bounded batches");
+            Check(queue.Acknowledge(work,Enumerable.Repeat(RegistrationOutcome.Created,work.Candidates.Count).ToArray()),"Commit");
+        }
+        var progress=queue.Progress();
+        Check(progress.Complete && progress.Admitted==2000 && progress.Processed==2000 && progress.Created==2000 &&
+            progress.Pending==0 && progress.Fraction==1.0 && progress.Coalesced==2 && progress.BackpressureAttempts>0,"Two thousand eventually processed");
+        Check(queue.TryEnqueue(Person("later"))==RegistrationAdmission.Closed,"Finite import sealed");
+        var live=new AudienceRegistrationQueue("fixture-channel",8,4);
+        Check(live.Progress().Fraction==null,"Live stream indeterminate");
+        live.TryEnqueue(Person("existing"));
+        live.TryEnqueue(Person("changed"));
+        live.TryEnqueue(Person("denied"));
+        var liveBatch=live.TakeBatch();
+        Check(live.Acknowledge(liveBatch,new[]{RegistrationOutcome.Unchanged,RegistrationOutcome.Updated,RegistrationOutcome.Rejected}),"Terminal outcomes");
+        Check(live.Progress().Processed==3 && live.Progress().Created==0 && live.Progress().Rejected==1 &&
+            live.Progress().Unchanged==1 && live.Progress().Updated==1 && !live.Progress().Complete,"Not invented creation counts");
+        Check(live.TryEnqueue(Person("existing"))==RegistrationAdmission.Queued,"Durable store handles later replay");
+        Throws<ArgumentOutOfRangeException>(()=>new AudienceRegistrationQueue("fixture-channel",4097,64));
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration };
         int failed = 0;
         foreach (var test in cases)
         {

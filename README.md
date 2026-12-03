@@ -54,3 +54,7 @@ Portable models now include service-role catalog/preferences, exact clone/bot el
 ### Default Ambience Dialog (v0.10)
 
 Optional offline-file personnel dialogue and synthetic bubble fixtures: [specification](docs/AMBIENCE-DIALOG.md), [editable example](config/ambience-dialog.example.txt), portable parser and scheduler under src/Core. Independent of simulated gameplay events. Native file loading/rendering remain outstanding.
+
+### Audience-scale performance (v0.11)
+
+[Performance specification](docs/PERFORMANCE.md): visible-only speech tickets and bounded latest-message routing, progressive background personnel admission and real progress counters. Portable models compile independently of the game; actual provider intake, DB worker, native culling, progress UI and headed profiling remain required.

@@ -63,3 +63,7 @@ Recruitment: source Live only / Offline only / Automatic fallback; file status/o
 ### Default Ambience Dialog
 
 In-game Display: master off by default; deck and mission toggles, scene-wide chance, interval, speaker cooldown, duration, editable local file/reload, isolated preview and source diagnostics. Automatic mode requires Twitch explicitly disabled. Preview labeled local synthetic; no outgoing chat or reward effects. All controls remain wireframes until native implementation.
+
+### Nonmodal personnel processing (v0.11)
+
+Small native status: Processing personnel — 640 / 2,000 [bar] when stable total known; otherwise 640 processed • 96 queued [indeterminate]. Details: created/updated/unchanged/rejected, pending, backpressure, retry reason. Finite import pause/cancel, resume, close while continuing play. Live registration shows ongoing counts. Publish coalesced immutable progress (proposed 4Hz); no database waits on UI. Speech status reports visible target count, coalesced/expired/dropped counts, no raw chat. See PERFORMANCE.md.

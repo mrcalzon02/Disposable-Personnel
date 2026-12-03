@@ -116,3 +116,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.10: Default Ambience Dialog
 
 [Ambience dialog](AMBIENCE-DIALOG.md) adds pure parser, context catalog, bounded scene scheduler and local synthetic message envelope to W01. W04 owns editable file import; W06/W12 own native rendering/binding checks and isolated diagnostics. CI fixture groups AmbienceCatalogFixtures and AmbienceSchedulingAndIsolation test reference rules only. No provider chat, rewards, simulated interventions or real audience metrics.
+
+## v0.11 audience-scale performance
+
+[Performance specification](PERFORMANCE.md) is mandatory across W04/W05/W06/W12/W13/W18. W01 adds VisibleSpeechRouter and AudienceRegistrationQueue, bounded worker-owned models for visibility tickets/latest-message routing and staged admission/ack/progress. Use native culling and immutable snapshot publication, separate critical/ordinary/speech lanes, durable idempotent batches and nonmodal progress. Never scan full chat/registry for speech or block simulation on registration. Native/provider/DB integration remains outstanding.
