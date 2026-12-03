@@ -79,3 +79,7 @@ See [Personnel preferences](PERSONNEL-PREFERENCES.md). Synthetic DurablePersonne
 ## Continuous registry qualification (v0.15)
 
 See [registry coordinator](REGISTRY-COORDINATOR.md). Require portable ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain and RegistryCoordinatorScopeFailure evidence: separate command capacity under full paused ordinary queue, retirement replay, bounded 2k burst, graceful drain, scope failure and preservation. No paid provider or native acceptance inferred.
+
+## Normalized chat intake qualification (v0.16)
+
+See [Chat intake](CHAT-INTAKE.md). Portable ChatIntakeMetadataAndVisibility and ChatExplicitCommandsAndPriorityEnlistment exercise integrated local worker, 10k offscreen senders with no text work, bounded metadata, visible speech and replay, priority explicit enlistment/retirement, source scope and graceful drain. No actual OAuth, network event reception, unknown-identity opt-out or native game acceptance implied.

@@ -15,10 +15,11 @@ namespace DisposablePersonnel.Persistence
     {
         public CommandPhase Phase { get; }
         public PreferenceOutcome? Outcome { get; }
+        public RegistrationOutcome? EnrollmentOutcome { get; }
         public PersonnelPreferenceSnapshot Current { get; }
         internal RegistryCommandResult(CommandPhase phase,PreferenceOutcome? outcome=null,
-            PersonnelPreferenceSnapshot current=null)
-        { Phase=phase;Outcome=outcome;Current=current; }
+            PersonnelPreferenceSnapshot current=null,RegistrationOutcome? enrollmentOutcome=null)
+        { Phase=phase;Outcome=outcome;Current=current;EnrollmentOutcome=enrollmentOutcome; }
         public bool Terminal => Phase==CommandPhase.Completed||Phase==CommandPhase.NotExecuted||Phase==CommandPhase.Uncertain;
     }
 
@@ -28,10 +29,13 @@ namespace DisposablePersonnel.Persistence
     public sealed class RegistryCommandTicket
     {
         internal PreferenceCommand Command { get; }
+        internal PersonnelEntry Enrollment { get; }
         private RegistryCommandResult result=new RegistryCommandResult(CommandPhase.Queued);
-        public string OperationId => Command.OperationId;
+        public string OperationId { get; }
         public RegistryCommandResult Result => Volatile.Read(ref result);
-        internal RegistryCommandTicket(PreferenceCommand command){Command=command;}
+        internal RegistryCommandTicket(PreferenceCommand command){Command=command;OperationId=command.OperationId;}
+        internal RegistryCommandTicket(string operationId,PersonnelEntry enrollment)
+        {OperationId=operationId;Enrollment=enrollment;}
         internal void Publish(RegistryCommandResult next){Volatile.Write(ref result,next);}
     }
 
@@ -154,7 +158,7 @@ namespace DisposablePersonnel.Persistence
                 RegistryCommandTicket existing;
                 if(activeCommands.TryGetValue(command.OperationId,out existing))
                 {
-                    if(!existing.Command.Same(command))return CommandAdmission.Conflict;
+                    if(existing.Command==null||!existing.Command.Same(command))return CommandAdmission.Conflict;
                     ticket=existing;return CommandAdmission.Coalesced;
                 }
                 if(activeCommands.Count>=commandCapacity){commandBackpressure++;return CommandAdmission.Full;}
@@ -163,6 +167,35 @@ namespace DisposablePersonnel.Persistence
                 commands.Enqueue(ticket);
                 peakCommands=Math.Max(peakCommands,activeCommands.Count);
                 Monitor.Pulse(gate);
+                return CommandAdmission.Queued;
+            }
+        }
+
+        // Explicit, already-authorized enlistment shares control-lane capacity.
+        // Journal upsert is idempotent by identity; it never revives a retired row.
+        public CommandAdmission TryEnlist(string operationId,PersonnelEntry person,out RegistryCommandTicket ticket)
+        {
+            ticket=null;
+            lock(gate)
+            {
+                if(!accepting)return CommandAdmission.Closed;
+                if(string.IsNullOrWhiteSpace(operationId)||operationId.Length>128||person==null||
+                    person.ChannelId!=ChannelId||!person.Eligible||person.ServiceRoleId!=null||
+                    person.ViewerId.Length>128||person.Alias.Length>OfflineNames.MaximumAliasLength)
+                    return CommandAdmission.Rejected;
+                RegistryCommandTicket existing;
+                if(activeCommands.TryGetValue(operationId,out existing))
+                {
+                    var prior=existing.Enrollment;
+                    if(prior==null||prior.ViewerId!=person.ViewerId||prior.Source!=person.Source||
+                        prior.Alias!=person.Alias||prior.TacticalAllowed!=person.TacticalAllowed)
+                        return CommandAdmission.Conflict;
+                    ticket=existing;return CommandAdmission.Coalesced;
+                }
+                if(activeCommands.Count>=commandCapacity){commandBackpressure++;return CommandAdmission.Full;}
+                ticket=new RegistryCommandTicket(operationId,person);
+                activeCommands.Add(operationId,ticket);commands.Enqueue(ticket);
+                peakCommands=Math.Max(peakCommands,activeCommands.Count);Monitor.Pulse(gate);
                 return CommandAdmission.Queued;
             }
         }
@@ -257,12 +290,21 @@ namespace DisposablePersonnel.Persistence
                         {
                             error="preference-write";
                             command.Publish(new RegistryCommandResult(CommandPhase.Executing));
-                            var result=journal.ApplyPreference(command.Command,catalog);
-                            var current=journal.FindPreference(command.Command.ViewerId);
+                            RegistryCommandResult result;
+                            if(command.Enrollment!=null)
+                            {
+                                var enrollment=journal.ApplyBatch(new[]{command.Enrollment},catalog,random)[0];
+                                result=new RegistryCommandResult(CommandPhase.Completed,current:journal.FindPreference(command.Enrollment.ViewerId),enrollmentOutcome:enrollment);
+                            }
+                            else
+                            {
+                                var preference=journal.ApplyPreference(command.Command,catalog);
+                                result=new RegistryCommandResult(CommandPhase.Completed,preference,journal.FindPreference(command.Command.ViewerId));
+                            }
                             committedRevision=journal.Revision;
                             lock(gate)
                             {
-                                command.Publish(new RegistryCommandResult(CommandPhase.Completed,result,current));
+                                command.Publish(result);
                                 activeCommands.Remove(command.OperationId);
                                 inFlight=null;commandsCompleted++;
                             }

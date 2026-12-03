@@ -7,5 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Core/DisposablePersonnel.Core.csproj" />
     <ProjectReference Include="../../src/Persistence/DisposablePersonnel.Persistence.csproj" />
+    <ProjectReference Include="../../src/Providers/DisposablePersonnel.Providers.csproj" />
   </ItemGroup>
 </Project>

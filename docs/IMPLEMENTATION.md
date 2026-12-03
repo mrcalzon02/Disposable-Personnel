@@ -136,3 +136,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.15: continuous registry coordinator
 
 [Registry coordinator](REGISTRY-COORDINATOR.md) advances W04: background journal owner, independent bounded free command lane, fair batch scheduling, pause/resume, nonblocking drain and explicit failure states. The finite importer must not share the same file concurrently. Provider authorization, durable critical inbox, paid settlement and actual game integration remain separate gates.
+
+## v0.16: provider-facing chat intake
+
+[Chat intake](CHAT-INTAKE.md) connects W04/W05/W06 local components: lazy body access, bounded metadata and replay caches, priority explicit enlistment, committed preference tickets, visibility-gated speech. Actual authentication/socket transport and authoritative moderation/consent, durable unregistered opt-outs and provider inbox remain required before live rollout.

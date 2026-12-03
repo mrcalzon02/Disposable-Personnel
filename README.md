@@ -74,3 +74,7 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Continuous registry worker (v0.15)
 
 [Registry coordinator](docs/REGISTRY-COORDINATOR.md): one background journal owner, independently bounded registration and free preference lanes, registration pause/resume, operation tickets, graceful drain and committed snapshots. Pending queues are not durable; paid provider settlement and native/provider integration remain outstanding.
+
+### Normalized chat intake (v0.16)
+
+[Chat intake](docs/CHAT-INTAKE.md) connects validated synthetic Twitch metadata to bounded registration, priority free enlistment, revision-bound personnel commands and visible speech. Live OAuth/EventSub transport, durable opt-out and provider inbox, native presentation and actual game verification remain outstanding.

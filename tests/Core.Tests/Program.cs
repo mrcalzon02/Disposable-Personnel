@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DisposablePersonnel.Core;
 using DisposablePersonnel.Persistence;
+using DisposablePersonnel.Providers;
 
 internal static class Program
 {
@@ -964,9 +965,135 @@ internal static class Program
         }
     }
 
+    private static void ChatIntakeMetadataAndVisibility()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        RegistryCoordinator worker=null;
+        try
+        {
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                store.ApplyBatch(new[]{Person("visible")},Catalog(),new Random(5));
+            worker=RegistryCoordinator.Start(path,"fixture-channel","profile-A",Catalog(),8,4,4,8);
+            worker.SetRegistrationPaused(true);
+            AwaitRegistry(worker,s=>s.Phase==RegistryWorkerPhase.Running&&s.RegistrationPaused);
+            var intake=new TwitchChatIntake(worker,true,metadataCapacity:2);
+            var permission=new ChatPermissions(true,false,true,true);
+            intake.SetEnabled(true,1000);
+            var actor=new VisibleSpeechActor("actor",worker.ReadIndex.Find("visible"));
+            Check(intake.ReplaceVisibility("deck",1,1000,true,new[]{actor}),"Visibility established");
+            int reads=0,moderations=0;
+            Func<string> body=()=>{reads++;return "Hello crew.";};
+            Func<string,bool> moderation=_=>{moderations++;return true;};
+            for(int i=0;i<10000;i++)
+            {
+                string viewer="offscreen-"+i;
+                var routed=intake.Receive(new TwitchChatMetadata("fixture-channel",null,viewer,"Crew","m-"+i,1001),
+                    permission,1001,body,moderation);
+                Check(routed.AcceptedHeader&&!routed.SpeechQueued,"Offscreen no dialogue");
+            }
+            Check(reads==0&&moderations==0&&intake.PendingSpeech==0&&intake.MetadataCacheCount==2,
+                "No offscreen body processing and bounded admission cache");
+            var known=intake.Receive(new TwitchChatMetadata("fixture-channel",null,"visible","visible","visible1",1002),
+                permission,1002,body,moderation);
+            Check(known.Metadata==MetadataDisposition.Known&&known.SpeechQueued&&reads==1&&moderations==1,
+                "Known visible viewer, no redundant registration");
+            var duplicate=intake.Receive(new TwitchChatMetadata("fixture-channel",null,"visible","visible","visible1",1002),
+                permission,1003,body,moderation);
+            Check(!duplicate.SpeechQueued&&reads==1,"Duplicate drops before text");
+            var displayed=intake.Drain(1004,4).Single();
+            Check(intake.CanPresent(displayed,1004)&&displayed.Target.ViewerId=="visible","Correct rendered identity");
+            intake.DeleteMessage("visible1",1005);
+            Check(!intake.CanPresent(displayed,1005),"Delete clears delivered speech");
+            intake.DeleteMessage("deleted-before",1006);
+            Check(!intake.Receive(new TwitchChatMetadata("fixture-channel",null,"visible","visible","deleted-before",1007),
+                permission,1007,body,moderation).SpeechQueued&&reads==1,"Deletion before arrival");
+            Check(!intake.Receive(new TwitchChatMetadata("fixture-channel","foreign","visible","visible","foreign",1008),
+                permission,1008,body,moderation).AcceptedHeader,"Shared chat scope");
+            Check(intake.ReplaceVisibility("deck",2,1010,true,Array.Empty<VisibleSpeechActor>()),"Hide");
+            Check(!intake.Receive(new TwitchChatMetadata("fixture-channel",null,"visible","visible","hidden",1011),
+                permission,1011,body,moderation).SpeechQueued&&reads==1,"Hidden no text");
+            Check(intake.ReplaceVisibility("deck",3,1012,true,new[]{actor}),"Return");
+            Check(!intake.Receive(new TwitchChatMetadata("fixture-channel",null,"visible","visible","old-window",1011),
+                permission,1013,body,moderation).SpeechQueued&&reads==1,"No old-window speech");
+            intake.SetEnabled(false,1014);
+            Check(!intake.Receive(new TwitchChatMetadata("fixture-channel",null,"visible","visible","disabled",1015),
+                permission,1015,body,moderation).AcceptedHeader,"Disabled");
+            worker.RequestStop();
+            Check(worker.Completion.GetAwaiter().GetResult()==RegistryWorkerPhase.Stopped,"Metadata drain");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==3&&store.Find("offscreen-0")!=null&&
+                    !store.Find("offscreen-0").TacticalAllowed,"Only bounded admitted identities; no implicit combat consent");
+        }
+        finally
+        {
+            if(worker!=null){worker.RequestStop();worker.Completion.GetAwaiter().GetResult();}
+            System.IO.Directory.Delete(dir,true);
+        }
+    }
+
+    private static void ChatExplicitCommandsAndPriorityEnlistment()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        RegistryCoordinator worker=null;
+        try
+        {
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                store.ApplyBatch(new[]{Person("registered")},Catalog(),new Random(5));
+            worker=RegistryCoordinator.Start(path,"fixture-channel","profile-A",Catalog(),4,2,8,3);
+            worker.SetRegistrationPaused(true);
+            AwaitRegistry(worker,s=>s.Phase==RegistryWorkerPhase.Running&&s.RegistrationPaused);
+            for(int i=0;i<4;i++)Check(worker.TryRegister(Person("routine-"+i))==RegistrationAdmission.Queued,"Fill routine lane");
+            var intake=new TwitchChatIntake(worker,false,true);
+            var permission=new ChatPermissions(true,false,true,true);
+            intake.SetEnabled(true,1000);
+            Func<string,string,string,long,ChatIntakeResult> send=(viewer,id,body,time)=>
+                intake.Receive(new TwitchChatMetadata("fixture-channel",null,viewer,viewer,id,time,true),
+                    permission,time,()=>body,_=>true);
+            var enlist=send("new","join","!enlist",1001);
+            Check(enlist.Command==ChatCommandDisposition.Queued&&enlist.Ticket!=null,"Priority enlist");
+            var created=AwaitCommand(enlist.Ticket);
+            Check(created.Phase==CommandPhase.Completed&&created.EnrollmentOutcome==RegistrationOutcome.Created&&
+                created.Current.Person.ServiceRoleId=="crew"&&!created.Current.Person.TacticalAllowed,"Enrollment no implied combat");
+            Check(send("new","join","!enlist",1002).Command==ChatCommandDisposition.Duplicate,"Event replay");
+            var retired=send("registered","retire","!retire",1003);
+            Check(retired.Command==ChatCommandDisposition.Queued,"Retire queued");
+            Check(AwaitCommand(retired.Ticket).Outcome==PreferenceOutcome.Applied,"Retire committed");
+            Check(send("registered","retire","!retire",1004).Command==ChatCommandDisposition.Duplicate,"Retire replay");
+            var noRevive=send("registered","again","!enlist",1005);
+            Check(AwaitCommand(noRevive.Ticket).EnrollmentOutcome==RegistrationOutcome.Rejected,"Enlist cannot revive retired");
+            Check(send("registered","combat","!combat on",1006).Command==ChatCommandDisposition.Rejected,"Combat policy");
+            Check(send("registered","arbitrary","!spawn arbitrary",1007).Command==ChatCommandDisposition.Unknown,"No arbitrary commands");
+            Check(send("missing","missing-retire","!retire",1008).Command==ChatCommandDisposition.Retry,"Unregistered retirement not falsely acknowledged");
+            Check(worker.ReadIndex!=null,"Index available");
+            intake.ReplaceVisibility("deck",1,1010,true,new[]{new VisibleSpeechActor("actor",worker.ReadIndex.Find("registered"))});
+            // The actual policy must exclude retired actors; use separate fresh visible
+            // fixture for prefix behavior, not a stale retired binding.
+            intake.ReplaceVisibility("deck",2,1011,true,new[]{new VisibleSpeechActor("actor-new",created.Current.Person)});
+            int plainReads=0;
+            var plain=intake.Receive(new TwitchChatMetadata("fixture-channel",null,"new","new","ordinary",1012),
+                permission,1012,()=>{plainReads++;return "No prefix";},_=>true);
+            Check(!plain.SpeechQueued&&plainReads==0,"Prefix mode");
+            Check(send("new","say","!say Ready.",1013).SpeechQueued,"Explicit local speech");
+            Check(intake.Drain(1014,4).Single().Text=="Ready.","Prefix stripped");
+            var status=AwaitRegistry(worker,s=>s.CommandsCompleted>=3&&s.Registration.Pending==4);
+            Check(status.Registration.Processed==0,"Commands independent of paused ordinary work");
+            worker.RequestStop();
+            Check(worker.Completion.GetAwaiter().GetResult()==RegistryWorkerPhase.Stopped,"Drain");
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+                Check(store.Count==6&&!store.Find("registered").Eligible&&store.Find("new").Eligible,"Durable command results");
+        }
+        finally
+        {
+            if(worker!=null){worker.RequestStop();worker.Completion.GetAwaiter().GetResult();}
+            System.IO.Directory.Delete(dir,true);
+        }
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment };
         int failed = 0;
         foreach (var test in cases)
         {
