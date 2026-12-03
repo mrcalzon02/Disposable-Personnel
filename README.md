@@ -6,7 +6,7 @@ A standalone Twitch-connected Quasimorph mod, with optional Streamlabs integrati
 
 ## Project status
 
-Design baseline v0.6. No installable mod, production credentials, hosted service, or verified game hooks yet. The original test file is preserved.
+Design baseline v0.7. No installable mod, production credentials, hosted service, or verified game hooks yet. The original test file is preserved.
 
 ## Product contract
 
@@ -20,7 +20,7 @@ Design baseline v0.6. No installable mod, production credentials, hosted service
 - All secret entry uses password masking, and secrets never enter Git, Workshop assets, logs, saves, or public overlay state.
 - Vanilla play remains unaffected when integrations are disabled, unavailable, or incompatible.
 
-Read [design specification](docs/DESIGN.md) and [acceptance and development gates](docs/ACCEPTANCE.md). See [Magnum Personnel Deck](docs/PERSONNEL-DECK.md) for the native social-space design. See [Magnum logistics](docs/LOGISTICS.md) for stock-backed call-ins and quantum recall. Main is the canonical branch. No release claims without readback and actual evidence.
+Read [design specification](docs/DESIGN.md) and [acceptance and development gates](docs/ACCEPTANCE.md). See [Magnum Personnel Deck](docs/PERSONNEL-DECK.md) for the native social-space design. See [Magnum logistics](docs/LOGISTICS.md) for stock-backed call-ins and quantum recall. See [personnel progression and engagement](docs/ENGAGEMENT.md) for cosmetic careers, optional audience activities, analytics, reports, and restrained ambient behavior. Main is the canonical branch. No release claims without readback and actual evidence.
 
 ## Planned source layout
 

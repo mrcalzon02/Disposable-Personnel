@@ -41,3 +41,7 @@ After Stage 05 and core scene discovery: add Magnum button, physical elevator en
 ## Mandatory stock-backed logistics gate
 
 Any release enabling item call-ins must pass [Magnum logistics](LOGISTICS.md) acceptance: save-specific stock availability, exact transfer/provenance, quantum recall, unused-supply reclamation, conservation, duplicate protection, failed-mission recovery and native headed proof. All providers share this gate. Unsupported inventory categories remain disabled. The original streaming integrations remain in scope independently of the optional Personnel Deck.
+
+## Personnel progression and engagement gates
+
+See [engagement specification](ENGAGEMENT.md). Validate event-derived metrics and achievement deduplication, cosmetic-only progression, optional voting and forecasts, private analytics with missing-data semantics, sanitized summary and marker fallback, and quiet native presentation. Do not implement default scripted crew reactions or increase the deck population cap. Later optional modules require their own scoped qualification and must not block the core integration release.
