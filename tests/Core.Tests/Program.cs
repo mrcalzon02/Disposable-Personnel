@@ -268,9 +268,69 @@ internal static class Program
         Check(combined.Query("",RosterFilter.All,0,100,serviceRoleId:"clone.fixture",source:PersonnelSource.Offline).Rows.Single().ViewerId==local.ViewerId,"HR role and source");
     }
 
+    private static void AmbienceCatalogFixtures()
+    {
+        var parsed = AmbienceCatalog.Parse("\uFEFF# comments\n deck | crew | Coffee is low. \nDECK|CREW|Coffee is low.\nmission|clone|Check equipment.\nany|bot|Systems nominal.\nmission|crew|No tactical crew.\nany|any|Stand by.\ninvalid|crew|Wrong.\ndeck|alien|Wrong.\ndeck|crew|!enlist\ndeck|crew|<b>bad</b>\ndeck|crew|https://example.invalid\ndeck|crew|bad\u202e");
+        Check(parsed.Lines.Count == 5 && parsed.InvalidLines.SequenceEqual(new[]{8,9,10,11,12,13}),"Dialogue parsing, dedup, malformed lines");
+        Check(parsed.Matching(AmbienceContext.Deck,ServiceBranch.Crew).Count == 2,"Crew lines and wildcard");
+        Check(parsed.Matching(AmbienceContext.Mission,ServiceBranch.Crew).Count == 0,"No tactical crew");
+        Check(parsed.Matching(AmbienceContext.Mission,ServiceBranch.Clone).Count == 2,"Clone context");
+        Check(parsed.Matching(AmbienceContext.Deck,ServiceBranch.Bot).Count == 2,"Bot wildcard");
+        Check(AmbienceCatalog.Default().Lines.Count == 22 && AmbienceCatalog.Default().InvalidLines.Count == 0,"Shipped defaults");
+        Check(AmbienceCatalog.Parse("deck|crew|"+new string('x',121)).InvalidLines.Count==1,"Length bound");
+        Throws<ArgumentException>(()=>AmbienceCatalog.Parse(new string('x',AmbienceCatalog.MaximumCharacters+1)));
+        Throws<ArgumentException>(()=>AmbienceCatalog.Parse(string.Join("\n",Enumerable.Range(0,513).Select(i=>"deck|crew|Line "+i))));
+    }
+
+    private static void AmbienceSchedulingAndIsolation()
+    {
+        var defaults = AmbienceSettings.Default();
+        Check(!defaults.Enabled && defaults.IntervalMs==12000 && defaults.ChanceBasisPoints==3500,"Quiet opt-in");
+        var cfg = new AmbienceSettings(true,true,true,1000,10000,5000,2000);
+        var catalog = AmbienceCatalog.Parse("deck|crew|Coffee.\ndeck|clone|Inspection.\nmission|clone|Equipment.\nmission|bot|Systems nominal.");
+        var local = OfflineNames.Parse("fixture-channel","Alden\nRustbucket\nThird",true).Entries;
+        var crew = new AmbienceActor("actor1",local[0],ServiceBranch.Crew,true);
+        var clone = new AmbienceActor("actor2",local[1],ServiceBranch.Clone,true);
+        var live = new AmbienceActor("actor3",Person("real-viewer"),ServiceBranch.Crew,true);
+        var hidden = new AmbienceActor("actor4",local[2],ServiceBranch.Crew,false);
+        var scheduler = new DefaultAmbienceDialog("fixture-channel","deck-visit",AmbienceContext.Deck,cfg,catalog);
+        Check(scheduler.Evaluate(1000,true,true,null,null).Decision==AmbienceDecision.Inactive,"Twitch enabled");
+        Check(scheduler.Evaluate(1000,false,false,null,null).Decision==AmbienceDecision.Unsafe,"Unsafe scene");
+        Check(scheduler.Evaluate(999,false,true,null,null).Decision==AmbienceDecision.NotDue,"Interval");
+        var first = scheduler.Evaluate(1000,false,true,new[]{crew,live,hidden},new FixedRoll(0));
+        Check(first.Decision==AmbienceDecision.Selected && first.Message.ActorId=="actor1" &&
+            first.Message.PersonnelId==local[0].ViewerId && first.Message.Text=="Coffee." &&
+            first.Message.ExpiresAtMs==3000 && AmbienceMessage.Source=="DefaultAmbienceDialog","Offline only correct binding");
+        Check(first.Message.CanPresent("fixture-channel","deck-visit",1500,false,true,crew),"Current binding");
+        Check(!first.Message.CanPresent("fixture-channel","deck-visit",3000,false,true,crew),"Expired");
+        Check(!first.Message.CanPresent("fixture-channel","deck-visit",1500,true,true,crew),"Twitch enable clears");
+        Check(!first.Message.CanPresent("fixture-channel","deck-visit",1500,false,false,crew),"Unsafe clears");
+        Check(!first.Message.CanPresent("fixture-channel","other-scene",1500,false,true,crew),"Scene change");
+        Check(!first.Message.CanPresent("fixture-channel","deck-visit",1500,false,true,new AmbienceActor("actor1",local[1],ServiceBranch.Crew,true)),"Recycled actor");
+        Check(!first.Message.CanPresent("fixture-channel","deck-visit",1500,false,true,new AmbienceActor("actor1",local[0],ServiceBranch.Crew,false)),"Invisible actor");
+        Check(scheduler.Evaluate(2000,false,true,null,null).Decision==AmbienceDecision.NotDue,"Single active bubble");
+        Check(scheduler.Evaluate(3000,false,true,new[]{crew},new FixedRoll(0)).Decision==AmbienceDecision.NoSpeaker,"Speaker cooldown");
+        var second = scheduler.Evaluate(4000,false,true,new[]{crew,clone},new FixedRoll(0));
+        Check(second.Message.ActorId=="actor2" && second.Message.Text=="Inspection.","Different eligible speaker");
+        Check(scheduler.Evaluate(5000,false,true,null,null).Decision==AmbienceDecision.NotDue,"No overlap");
+        Check(scheduler.Evaluate(6000,false,true,new[]{crew},new FixedRoll(0)).Message.ActorId=="actor1","Cooldown elapsed");
+        Check(scheduler.Evaluate(8000,false,true,new[]{crew,crew},new FixedRoll(0)).Decision==AmbienceDecision.InvalidSnapshot,"Duplicate binding rejected");
+        Check(scheduler.Evaluate(9000,false,true,new[]{live},new FixedRoll(0)).Decision==AmbienceDecision.NoSpeaker,"No synthetic speech for live viewer");
+        Check(scheduler.Evaluate(10000,false,true,Enumerable.Repeat(crew,51).ToArray(),new FixedRoll(0)).Decision==AmbienceDecision.InvalidSnapshot,"Actor bound");
+        var mission = new DefaultAmbienceDialog("fixture-channel","mission",AmbienceContext.Mission,cfg,catalog);
+        var bot = new AmbienceActor("bot",local[2],ServiceBranch.Bot,true);
+        Check(mission.Evaluate(1000,false,true,new[]{crew,bot},new FixedRoll(0)).Message.Text=="Systems nominal.","Mission bot context");
+        var never = new DefaultAmbienceDialog("fixture-channel","deck",AmbienceContext.Deck,new AmbienceSettings(true,true,true,1000,0,5000,2000),catalog);
+        Check(never.Evaluate(1000,false,true,new[]{crew},new FixedRoll(0)).Decision==AmbienceDecision.NoEvent,"Probability zero");
+        var disabled = new DefaultAmbienceDialog("fixture-channel","deck",AmbienceContext.Deck,defaults,catalog);
+        Check(disabled.Evaluate(100000,false,true,null,null).Decision==AmbienceDecision.Inactive,"Default disabled");
+        var noDeck = new DefaultAmbienceDialog("fixture-channel","deck",AmbienceContext.Deck,new AmbienceSettings(true,false,true,1000,10000,5000,2000),catalog);
+        Check(noDeck.Evaluate(1000,false,true,null,null).Decision==AmbienceDecision.Inactive,"Context toggle");
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation };
         int failed = 0;
         foreach (var test in cases)
         {

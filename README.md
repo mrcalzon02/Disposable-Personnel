@@ -50,3 +50,7 @@ Initial code under `src/Core` models crew sampling, roster paging, deployment re
 ### Offline and service-role foundation (v0.9)
 
 Portable models now include service-role catalog/preferences, exact clone/bot eligibility checks, local name-file parsing, source fallback and offline probability scheduling. These are reference models only; the live game adapter, on-disk import, persistent role/receipt journals, actual loyalty transactions and native intervention execution are not yet implemented. See [offline specification](docs/OFFLINE-RECRUITMENT.md) and [example name file](config/offline-names.example.txt).
+
+### Default Ambience Dialog (v0.10)
+
+Optional offline-file personnel dialogue and synthetic bubble fixtures: [specification](docs/AMBIENCE-DIALOG.md), [editable example](config/ambience-dialog.example.txt), portable parser and scheduler under src/Core. Independent of simulated gameplay events. Native file loading/rendering remain outstanding.

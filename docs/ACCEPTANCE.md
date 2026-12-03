@@ -55,3 +55,7 @@ See [implementation blueprint](IMPLEMENTATION.md) for W00–W18 dependencies and
 Use [offline recruitment and simulation](OFFLINE-RECRUITMENT.md) gates. Portable OfflineSimulationChecks verifies defaults, toggles, chance range, invalid sum, disabled Twitch requirement, safe boundary, one check per turn, no reroll and restored checkpoint. Actual offline actor/name, role catalog, durable replay and native stock/action proof remain required.
 
 Additional portable groups: ServiceRolePreferences and OfflineNameSources. Require actual CI logs before marking tests passed; no native acceptance implied. Verify revision-bound swaps, no free rerolls, source/consent, reserved offline identities, file parsing, role-specific fallback, 10,000 names and 50-slot cap. Durable journals, actual file I/O and provider settlement remain separate gates.
+
+## Default Ambience Dialog qualification
+
+See [Ambience Dialog](AMBIENCE-DIALOG.md). Verify portable parser and scheduler fixture groups; then native offline names and correct bound bubble rendering, visibility/scene/expiry and safe clearing, no provider effects, no extra actors, editable import and isolated preview. No native acceptance inferred from pure tests.

@@ -59,3 +59,7 @@ Streamlabs composite: transparent single browser source, compact name, optional 
 ## Offline and service roles
 
 Recruitment: source Live only / Offline only / Automatic fallback; file status/open folder/reload; branch/type and consent, current preference, specific transfer cost, free return to crew/retire. HR source and role columns/filters. Interventions > Offline Simulation: independent master, check interval, per-event toggle and probability, remaining no-event percentage, last decision, reset preset. Disable while Twitch enabled; no provider identities or loyalty charges from simulated requests. All screens are proposed, not native implementation.
+
+### Default Ambience Dialog
+
+In-game Display: master off by default; deck and mission toggles, scene-wide chance, interval, speaker cooldown, duration, editable local file/reload, isolated preview and source diagnostics. Automatic mode requires Twitch explicitly disabled. Preview labeled local synthetic; no outgoing chat or reward effects. All controls remain wireframes until native implementation.

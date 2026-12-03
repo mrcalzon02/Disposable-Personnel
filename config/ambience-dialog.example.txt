@@ -1,0 +1,25 @@
+# Default Ambience Dialog
+# Location | service branch | dialogue
+# Use deck, mission or any; crew, clone, bot or any.
+deck|crew|Has anyone seen the quartermaster?
+deck|crew|Another shift aboard the Magnum.
+deck|crew|The coffee is running dangerously low.
+deck|crew|I have filed the appropriate paperwork.
+deck|crew|Someone left the maintenance hatch open again.
+deck|crew|Requisition forms are in the usual place.
+deck|clone|How many deployments does this contract cover?
+deck|clone|Equipment inspection is overdue.
+deck|clone|I hope the ammunition requisition was approved.
+deck|clone|I think I will stay near the elevator.
+deck|bot|Diagnostic cycle complete.
+deck|bot|Maintenance interval approaching.
+deck|bot|Awaiting authorized assignment.
+deck|bot|Standby mode nominal.
+mission|clone|Checking equipment.
+mission|clone|I hope the extraction coordinates are correct.
+mission|clone|Corporate assets remain accounted for.
+mission|clone|Another entry in the service record.
+mission|bot|Systems nominal.
+mission|bot|Operational status confirmed.
+mission|bot|Awaiting instructions.
+mission|bot|Signal integrity within tolerance.
