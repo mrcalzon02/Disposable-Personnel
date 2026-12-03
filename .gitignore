@@ -19,6 +19,8 @@ credentials/
 *.token
 *.sqlite
 *.sqlite3
+*.sqlite3-*
+*.sqlite3.owner
 *.db
 *.db-wal
 *.db-shm

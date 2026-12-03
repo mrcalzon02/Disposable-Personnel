@@ -196,11 +196,7 @@ namespace DisposablePersonnel.Persistence
             long priorRevision=PreferenceRevision(command.ViewerId);
             if(next==null)
             {
-                var previous=UnregisteredParticipation(command.ViewerId);
-                var mode=command.Action==PreferenceAction.RetireAll||
-                    (command.Action==PreferenceAction.CrewOnly&&previous==ParticipationMode.Retired)
-                    ?ParticipationMode.Retired:ParticipationMode.CrewOnly;
-                unregisteredRestrictions[command.ViewerId]=mode;
+                unregisteredRestrictions[command.ViewerId]=PendingMode(command);
             }
             else
             {
@@ -213,6 +209,13 @@ namespace DisposablePersonnel.Persistence
                 transferReceipts.Add(TransferKey(command),command);
         }
 
+        private ParticipationMode PendingMode(PreferenceCommand command)
+        {
+            return command.Action==PreferenceAction.RetireAll ||
+                (command.Action==PreferenceAction.CrewOnly && UnregisteredParticipation(command.ViewerId)==ParticipationMode.Retired)
+                ? ParticipationMode.Retired : ParticipationMode.CrewOnly;
+        }
+
         // Journal owner only. No remote debit, provider validation, callback or
         // retry is performed here. A paid stale/invalid state is reconciliation,
         // never another charge. Only successfully committed operations are receipts.
@@ -222,6 +225,24 @@ namespace DisposablePersonnel.Persistence
             PersonnelEntry next;
             var result=EvaluatePreference(command,catalog,false,out next);
             if(result!=PreferenceOutcome.Applied)return result;
+            if(database!=null)
+            {
+                long version=checked(PreferenceRevision(command.ViewerId)+1);
+                CommitDatabase(() =>
+                {
+                    if(next!=null) WritePerson(next,version);
+                    else WriteRestriction(command.ViewerId,PendingMode(command),version);
+                    WriteReceipt(command);
+                });
+            }
+            else AppendPreferenceFrame(command);
+            AcceptPreference(command,next);
+            revision=checked(revision+1);
+            return PreferenceOutcome.Applied;
+        }
+
+        private void AppendPreferenceFrame(PreferenceCommand command)
+        {
             byte[] payload;
             using(var memory=new MemoryStream())
             {
@@ -244,9 +265,6 @@ namespace DisposablePersonnel.Persistence
                 payload=memory.ToArray();
             }
             AppendFrame(payload);
-            AcceptPreference(command,next);
-            revision=checked(revision+1);
-            return PreferenceOutcome.Applied;
         }
 
         private static void WriteOptional(BinaryWriter writer,string value)

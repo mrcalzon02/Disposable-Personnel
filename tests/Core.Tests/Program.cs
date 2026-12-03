@@ -1278,7 +1278,8 @@ internal static class Program
     private static int Main()
     {
         var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting, DurablePersonnelPreferences, PreferenceJournalInterruptedFrame, ConcurrentRegistryCommandsAndRegistration, RegistryCoordinatorBurstAndDrain, RegistryCoordinatorScopeFailure, ChatIntakeMetadataAndVisibility, ChatExplicitCommandsAndPriorityEnlistment, AutomaticParticipationAndRestrictions, TwitchDeviceAuthorizationTransport, TwitchWireChatDispatch,
-            TwitchAccountTests.Run, TwitchConnectionTests.Run, TwitchVaultTests.Run, TwitchServiceTests.Run };
+            TwitchAccountTests.Run, TwitchConnectionTests.Run, TwitchVaultTests.Run, TwitchServiceTests.Run, PersonnelMigrationTests.Run, IndependentDatabaseTests.CampaignIsolation,
+            IndependentDatabaseTests.CareerReplay, OperationsDatabaseTests.Run, InterventionStorageTests.Run };
         int failed = 0;
         foreach (var test in cases)
         {

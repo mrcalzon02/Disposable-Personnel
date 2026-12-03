@@ -6,7 +6,7 @@ A standalone Twitch-connected Quasimorph mod, with optional Streamlabs integrati
 
 ## Project status
 
-The portable build includes the personnel registry, participation controls and Twitch chat service. The existing Portable core workflow packages their three assemblies after its fixtures pass. An installable Quasimorph Workshop build and a live broadcaster sign-in are still outstanding.
+The portable build includes a campaign-independent SQLite personnel registry, separate operations and analytics databases, participation controls and the Twitch chat service. The existing Portable core workflow packages their three assemblies after its fixtures pass. An installable Quasimorph Workshop build and a live broadcaster sign-in are still outstanding.
 
 ## Product contract
 
@@ -92,3 +92,7 @@ The embedded provider now contains real public-client Device Code authorization,
 The host creates one `TwitchPersonnelService.ForProfile` per active profile, supplying the existing broadcaster journal path, role catalog, moderation policy and visibility callbacks. `RunAsync` with a private browser callback starts sign-in and discovers the broadcaster from Twitch. On game startup, passing a null browser callback resumes a saved grant or returns `AuthorizationRequired`. Chat starts after the scoped roster and participation restrictions have loaded. Cancel the lifetime token to suspend. `DisconnectAsync` forgets the local grant and reports Twitch revocation independently.
 
 Windows Credential Manager holds the rotating refresh grant for each app and profile. Unsupported platforms can use session-only authorization. Chat arriving during subscription setup and server-directed socket handover is processed by the same intake. Unexpected connection loss can still lose events. The portable fixtures exercise the service using simulated Twitch endpoints and a real personnel journal. A live broadcaster and an installed game have yet to exercise this path.
+
+### Viewer databases (v0.20)
+
+Twitch recruitment and offline imports share the broadcaster/profile roster across campaign saves. The mod keeps verified deployments and logistics in a separate operations database. Careers and session reports consume durable mission receipts in bounded pages. Existing journal users can import their roster and consent history on the background worker. See [database locations, upgrade behavior and worker APIs](docs/DATABASES.md).

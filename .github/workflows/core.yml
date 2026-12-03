@@ -13,7 +13,11 @@ permissions:
   contents: read
 jobs:
   fixtures:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -25,12 +29,14 @@ jobs:
       - name: Execute fixture groups
         run: dotnet run --project tests/Core.Tests/Core.Tests.csproj --configuration Release --no-build
       - name: Collect tested mod assemblies
+        if: runner.os == 'Linux'
         run: |
           mkdir -p portable
           for module in Core Persistence Providers; do
             cp "src/${module}/bin/Release/netstandard2.0/DisposablePersonnel.${module}.dll" portable/
           done
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
         with:
           name: DisposablePersonnel-portable
           path: portable/*.dll

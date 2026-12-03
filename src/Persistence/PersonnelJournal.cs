@@ -48,7 +48,7 @@ namespace DisposablePersonnel.Persistence
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var file=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
             var journal=new PersonnelJournal(file,channelId,profileId);
-            try { journal.Replay(); return journal; }
+            try { journal.Replay(file,true); return journal; }
             catch { file.Dispose(); throw; }
         }
 
@@ -57,6 +57,8 @@ namespace DisposablePersonnel.Persistence
             if (disposed) throw new ObjectDisposedException(nameof(PersonnelJournal));
             if (faulted) throw new IOException("Registry requires reopen and reconciliation.");
         }
+
+        internal static bool ValidScopeId(string value) => ValidField(value,128);
 
         private static bool ValidField(string value,int max)
         {
@@ -106,14 +108,18 @@ namespace DisposablePersonnel.Persistence
             return data;
         }
 
-        private void Replay()
+        // Legacy migration reads the original file without repairing it.
+        private void Replay(FileStream stream,bool repair)
         {
             if(stream.Length>MaximumFileBytes) throw new InvalidDataException("Registry exceeds configured resource limit.");
             byte[] expected=Header();
             if(stream.Length==0)
             {
-                stream.Write(expected,0,expected.Length);
-                stream.Flush(true);
+                if(repair)
+                {
+                    stream.Write(expected,0,expected.Length);
+                    stream.Flush(true);
+                }
                 return;
             }
             stream.Position=0;
@@ -124,11 +130,11 @@ namespace DisposablePersonnel.Persistence
                 while(stream.Position<stream.Length)
                 {
                     long start=stream.Position;
-                    if(stream.Length-start<4) { RecoverIncompleteTail(start); break; }
+                    if(stream.Length-start<4) { RecoverIncompleteTail(stream,start,repair); break; }
                     int length=reader.ReadInt32();
                     if(length<4 || length>MaximumFrameBytes)
                         throw new InvalidDataException("Registry frame length invalid.");
-                    if(stream.Length-stream.Position<(long)length+32) { RecoverIncompleteTail(start); break; }
+                    if(stream.Length-stream.Position<(long)length+32) { RecoverIncompleteTail(stream,start,repair); break; }
                     byte[] payload=Exact(reader,length);
                     byte[] checksum=Exact(reader,32);
                     if(!EqualBytes(Hash(payload),checksum))
@@ -142,9 +148,10 @@ namespace DisposablePersonnel.Persistence
 
         // Only a structurally incomplete final frame is discarded. A complete
         // malformed frame, bad checksum or wrong scope never gets overwritten.
-        private void RecoverIncompleteTail(long start)
+        private void RecoverIncompleteTail(FileStream stream,long start,bool repair)
         {
             RecoveredTailBytes=stream.Length-start;
+            if(!repair)return;
             stream.SetLength(start);
             stream.Position=start;
             stream.Flush(true);
@@ -255,6 +262,24 @@ namespace DisposablePersonnel.Persistence
 
         private void Append(Dictionary<string,PersonnelEntry> changed)
         {
+            if(database!=null)
+            {
+                CommitDatabase(() =>
+                {
+                    foreach(var row in changed.Values) WritePerson(row, PreferenceRevision(row.ViewerId));
+                });
+            }
+            else AppendRegistrationFrame(changed);
+            foreach(var row in changed.Values)
+            {
+                rows[row.ViewerId]=row;
+                unregisteredRestrictions.Remove(row.ViewerId);
+            }
+            revision=checked(revision+1);
+        }
+
+        private void AppendRegistrationFrame(Dictionary<string,PersonnelEntry> changed)
+        {
             byte[] payload;
             using(var memory=new MemoryStream())
             {
@@ -274,12 +299,6 @@ namespace DisposablePersonnel.Persistence
                 payload=memory.ToArray();
             }
             AppendFrame(payload);
-            foreach(var row in changed.Values)
-            {
-                rows[row.ViewerId]=row;
-                unregisteredRestrictions.Remove(row.ViewerId);
-            }
-            revision=checked(revision+1);
         }
 
         private void AppendFrame(byte[] payload)
@@ -310,7 +329,8 @@ namespace DisposablePersonnel.Persistence
         {
             if(disposed) return;
             disposed=true;
-            stream.Dispose();
+            try { database?.Dispose(); }
+            finally { stream?.Dispose(); }
         }
     }
 }

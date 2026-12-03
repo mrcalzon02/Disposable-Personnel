@@ -99,10 +99,10 @@ namespace DisposablePersonnel.Persistence
         public Task<RegistryWorkerPhase> Ready => ready.Task;
         public Task<RegistryWorkerPhase> Completion { get; }
 
-        private RegistryCoordinator(string path,string channel,string profile,ServiceRoleCatalog catalog,
+        private RegistryCoordinator(Func<PersonnelJournal> openJournal,string channel,string profile,ServiceRoleCatalog catalog,
             int capacity,int batchSize,int commandCapacity,int seed)
         {
-            if(string.IsNullOrWhiteSpace(path)||string.IsNullOrWhiteSpace(channel)||
+            if(openJournal==null||string.IsNullOrWhiteSpace(channel)||
                 string.IsNullOrWhiteSpace(profile)||channel.Length>128||profile.Length>128)
                 throw new ArgumentException("Registry scope required.");
             if(commandCapacity<1||commandCapacity>MaximumCommands)throw new ArgumentOutOfRangeException(nameof(commandCapacity));
@@ -110,14 +110,26 @@ namespace DisposablePersonnel.Persistence
             this.commandCapacity=commandCapacity;
             registration=new AudienceRegistrationQueue(channel,capacity,batchSize);
             status=Snapshot(RegistryWorkerPhase.Opening,null);
-            Completion=Task.Factory.StartNew(()=>Run(path,seed),CancellationToken.None,
+            Completion=Task.Factory.StartNew(()=>Run(openJournal,seed),CancellationToken.None,
                 TaskCreationOptions.LongRunning,TaskScheduler.Default);
         }
 
         public static RegistryCoordinator Start(string trustedPath,string channelId,string profileId,
             ServiceRoleCatalog catalog,int capacity=2048,int batchSize=64,int commandCapacity=128,int? deterministicSeed=null)
-            => new RegistryCoordinator(trustedPath,channelId,profileId,catalog,capacity,batchSize,commandCapacity,
+        {
+            if(string.IsNullOrWhiteSpace(trustedPath))throw new ArgumentException("Registry path required.",nameof(trustedPath));
+            return new RegistryCoordinator(()=>PersonnelJournal.Open(trustedPath,channelId,profileId),
+                channelId,profileId,catalog,capacity,batchSize,commandCapacity,
                 deterministicSeed??Guid.NewGuid().GetHashCode());
+        }
+
+        public static RegistryCoordinator StartForProfile(PersonnelDatabaseFiles files,ServiceRoleCatalog catalog,
+            string legacyJournalPath=null,int capacity=2048,int batchSize=64,int commandCapacity=128,int? deterministicSeed=null)
+        {
+            if(files==null)throw new ArgumentNullException(nameof(files));
+            return new RegistryCoordinator(()=>files.OpenPersonnel(legacyJournalPath),files.ChannelId,files.ProfileId,
+                catalog,capacity,batchSize,commandCapacity,deterministicSeed??Guid.NewGuid().GetHashCode());
+        }
 
         public RegistrationAdmission TryRegister(PersonnelEntry candidate)
         {
@@ -293,13 +305,13 @@ namespace DisposablePersonnel.Persistence
             lastIndex=clock.ElapsedMilliseconds;
         }
 
-        private RegistryWorkerPhase Run(string path,int seed)
+        private RegistryWorkerPhase Run(Func<PersonnelJournal> openJournal,int seed)
         {
             clock.Start();
             string error="registry-open";
             try
             {
-                using(var journal=PersonnelJournal.Open(path,ChannelId,ProfileId))
+                using(var journal=openJournal())
                 {
                     committedRevision=journal.Revision;
                     error="registry-index";

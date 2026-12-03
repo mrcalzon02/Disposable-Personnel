@@ -94,7 +94,7 @@ internal static class TwitchServiceTests
             {
                 Check(account == Channel, "Opened the wrong account's registry");
                 Interlocked.Increment(ref Registries);
-                return RegistryCoordinator.Start(Path.Combine(Directory, "roster"), account, "profile", roles);
+                return RegistryCoordinator.StartForProfile(PersonnelDatabaseFiles.InApplicationData(Directory, account, "profile"), roles);
             }, (registry, rotated, beforeRefresh) =>
             {
                 var socket = new TwitchConnectionTests.Socket();

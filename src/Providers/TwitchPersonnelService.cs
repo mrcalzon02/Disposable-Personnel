@@ -20,8 +20,7 @@ namespace DisposablePersonnel.Providers
         }
     }
 
-    // One service per mod profile. The caller owns the API and supplies the
-    // journal factory for the validated broadcaster and this profile.
+    // One service per mod profile. Twitch validates the broadcaster before opening the registry.
     public sealed class TwitchPersonnelService
     {
         private readonly object gate = new object();
@@ -44,17 +43,25 @@ namespace DisposablePersonnel.Providers
         public bool SavedForRestart => Volatile.Read(ref persisted) != 0;
         public PersonnelReadIndex Roster => Volatile.Read(ref registry)?.ReadIndex;
 
-        // journalPath resolves the host's existing personnel journal for that
-        // broadcaster in this profile. Opening it also checks its stored scope.
+        public static TwitchPersonnelService ForProfile(TwitchApi api, string profileId,
+            ServiceRoleCatalog roles, Func<TwitchChatMetadata, ChatPermissions> policy, Func<string, bool> moderate,
+            Action<TwitchChatIntake, long> workerTick = null, Action<ChatIntakeResult> onCommand = null,
+            bool automaticRecruitment = true, bool requireSayPrefix = false)
+            => ForProfile(api, profileId, null, roles, policy, moderate, workerTick, onCommand,
+                automaticRecruitment, requireSayPrefix);
+
+        // Existing hosts can supply their v0.19 journal locator for one-time import.
+        // New writes go to the same application-data database as the overload above.
         public static TwitchPersonnelService ForProfile(TwitchApi api, string profileId,
             Func<string, string> journalPath, ServiceRoleCatalog roles,
             Func<TwitchChatMetadata, ChatPermissions> policy, Func<string, bool> moderate,
             Action<TwitchChatIntake, long> workerTick = null, Action<ChatIntakeResult> onCommand = null,
             bool automaticRecruitment = true, bool requireSayPrefix = false)
         {
-            if (api == null || journalPath == null || roles == null) throw new ArgumentNullException();
+            if (api == null || roles == null) throw new ArgumentNullException();
             return new TwitchPersonnelService(api, new WindowsTwitchCredentialVault(api.ClientId, profileId),
-                userId => RegistryCoordinator.Start(journalPath(userId), userId, profileId, roles),
+                userId => RegistryCoordinator.StartForProfile(PersonnelDatabaseFiles.ForProfile(userId, profileId),
+                    roles, journalPath?.Invoke(userId)),
                 policy, moderate, workerTick, onCommand, automaticRecruitment, requireSayPrefix);
         }
 

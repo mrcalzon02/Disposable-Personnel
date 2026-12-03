@@ -49,7 +49,7 @@ namespace DisposablePersonnel.Core
                 return sum == Issued;
             }
         }
-        private static bool CanMove(SupplyBucket from, SupplyBucket to)
+        public static bool CanMove(SupplyBucket from, SupplyBucket to)
         {
             if (!Defined(from) || !Defined(to) || from == to) return false;
             switch (from)

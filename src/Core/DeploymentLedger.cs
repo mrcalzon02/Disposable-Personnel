@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DisposablePersonnel.Persistence")]
+
 namespace DisposablePersonnel.Core
 {
     public enum MutationResult { Applied, Duplicate, Conflict, Rejected }

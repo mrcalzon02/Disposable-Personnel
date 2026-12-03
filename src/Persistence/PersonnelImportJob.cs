@@ -56,24 +56,33 @@ namespace DisposablePersonnel.Persistence
         public Task<PersonnelImportStatus> Completion { get; }
         public PersonnelImportStatus Status => Volatile.Read(ref status);
 
-        private PersonnelImportJob(string path,string channel,string profile,ServiceRoleCatalog catalog,
+        private PersonnelImportJob(Func<PersonnelJournal> openJournal,string channel,ServiceRoleCatalog catalog,
             Func<IEnumerable<PersonnelEntry>> source,long? knownTotal,int batchSize,int seed)
         {
+            if(catalog==null) throw new ArgumentNullException(nameof(catalog));
+            if(source==null) throw new ArgumentNullException(nameof(source));
+            if(knownTotal.HasValue && knownTotal.Value<0) throw new ArgumentOutOfRangeException(nameof(knownTotal));
             this.knownTotal=knownTotal;
             queue=new AudienceRegistrationQueue(channel,batchSize,batchSize);
             status=Snapshot(ImportPhase.Opening,null);
-            Completion=Task.Run(()=>Run(path,channel,profile,catalog,source,seed));
+            Completion=Task.Run(()=>Run(openJournal,catalog,source,seed));
         }
 
         public static PersonnelImportJob Start(string trustedPath,string channelId,string profileId,
             ServiceRoleCatalog catalog,Func<IEnumerable<PersonnelEntry>> source,
             long? knownTotal=null,int batchSize=64,int? deterministicSeed=null)
         {
-            if(catalog==null) throw new ArgumentNullException(nameof(catalog));
-            if(source==null) throw new ArgumentNullException(nameof(source));
-            if(knownTotal.HasValue && knownTotal.Value<0) throw new ArgumentOutOfRangeException(nameof(knownTotal));
-            return new PersonnelImportJob(trustedPath,channelId,profileId,catalog,source,knownTotal,
-                batchSize,deterministicSeed??Guid.NewGuid().GetHashCode());
+            return new PersonnelImportJob(()=>PersonnelJournal.Open(trustedPath,channelId,profileId),channelId,
+                catalog,source,knownTotal,batchSize,deterministicSeed??Guid.NewGuid().GetHashCode());
+        }
+
+        public static PersonnelImportJob StartForProfile(PersonnelDatabaseFiles files,ServiceRoleCatalog catalog,
+            Func<IEnumerable<PersonnelEntry>> source,long? knownTotal=null,int batchSize=64,
+            int? deterministicSeed=null,string legacyJournalPath=null)
+        {
+            if(files==null)throw new ArgumentNullException(nameof(files));
+            return new PersonnelImportJob(()=>files.OpenPersonnel(legacyJournalPath),files.ChannelId,
+                catalog,source,knownTotal,batchSize,deterministicSeed??Guid.NewGuid().GetHashCode());
         }
 
         public void RequestCancel() { Interlocked.Exchange(ref cancelRequested,1); }
@@ -106,7 +115,7 @@ namespace DisposablePersonnel.Persistence
             lastIndexPublished=clock.ElapsedMilliseconds;
         }
 
-        private PersonnelImportStatus Run(string path,string channel,string profile,
+        private PersonnelImportStatus Run(Func<PersonnelJournal> openJournal,
             ServiceRoleCatalog catalog,Func<IEnumerable<PersonnelEntry>> source,int seed)
         {
             clock.Start();
@@ -115,7 +124,7 @@ namespace DisposablePersonnel.Persistence
             try
             {
                 if(Canceled) return Publish(ImportPhase.Canceled,force:true);
-                using(var store=PersonnelJournal.Open(path,channel,profile))
+                using(var store=openJournal())
                 {
                     recoveredTail=store.RecoveredTailBytes;
                     phaseError="registry-index";
