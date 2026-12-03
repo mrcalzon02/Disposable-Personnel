@@ -143,10 +143,10 @@ namespace DisposablePersonnel.Persistence
                     return PreferenceOutcome.Rejected;
                 if(old!=null)
                 {
-                    bool eligible=command.Action==PreferenceAction.RetireAll?false:
+                    bool restrictedEligible=command.Action==PreferenceAction.RetireAll?false:
                         command.Action==PreferenceAction.ResumeCrew?true:old.Eligible;
-                    string role=command.Action==PreferenceAction.RetireAll?old.ServiceRoleId:ServiceRole.CrewId;
-                    next=new PersonnelEntry(ChannelId,old.ViewerId,old.Alias,eligible,role,old.Source,false);
+                    string restrictedRole=command.Action==PreferenceAction.RetireAll?old.ServiceRoleId:ServiceRole.CrewId;
+                    next=new PersonnelEntry(ChannelId,old.ViewerId,old.Alias,restrictedEligible,restrictedRole,old.Source,false);
                 }
                 return PreferenceOutcome.Applied;
             }
