@@ -7,7 +7,7 @@ using DisposablePersonnel.Core;
 
 namespace DisposablePersonnel.Persistence
 {
-    public enum ImportPhase { Opening, Reading, Processing, Completed, Canceled, Failed }
+    public enum ImportPhase { Opening, Reading, Processing, Completed, Canceled, Failed, Paused }
 
     // Immutable snapshot; safe to read on the game thread without taking a lock.
     public sealed class PersonnelImportStatus
@@ -36,7 +36,7 @@ namespace DisposablePersonnel.Persistence
 
     // Finite source worker. Source enumeration and all journal I/O occur on a
     // single background task; poll Status, never Wait/Result on the game thread.
-    // Cancellation is cooperative between source reads and committed batches.
+    // Pause and cancellation are cooperative at source and transaction boundaries.
     // No live provider inbox, Unity calls, loyalty transactions or sync UI callbacks.
     public sealed class PersonnelImportJob
     {
@@ -46,9 +46,10 @@ namespace DisposablePersonnel.Persistence
         // A possibly older committed snapshot while import is running. Null until
         // the journal has opened/replayed; native UI should display loading then.
         public PersonnelReadIndex ReadIndex => Volatile.Read(ref readIndex);
-        private int cancelRequested;
+        private readonly object controls = new object();
+        private bool pauseRequested, cancelRequested;
         private readonly AudienceRegistrationQueue queue;
-        private readonly long? knownTotal;
+        private long? knownTotal;
         private long read, skipped, duplicateRows, recoveredTail;
         private int peakPending;
         private readonly Stopwatch clock=new Stopwatch();
@@ -57,7 +58,8 @@ namespace DisposablePersonnel.Persistence
         public PersonnelImportStatus Status => Volatile.Read(ref status);
 
         private PersonnelImportJob(Func<PersonnelJournal> openJournal,string channel,ServiceRoleCatalog catalog,
-            Func<IEnumerable<PersonnelEntry>> source,long? knownTotal,int batchSize,int seed)
+            Func<IEnumerable<PersonnelEntry>> source,long? knownTotal,int batchSize,int seed,
+            bool countStableSource=false)
         {
             if(catalog==null) throw new ArgumentNullException(nameof(catalog));
             if(source==null) throw new ArgumentNullException(nameof(source));
@@ -65,7 +67,7 @@ namespace DisposablePersonnel.Persistence
             this.knownTotal=knownTotal;
             queue=new AudienceRegistrationQueue(channel,batchSize,batchSize);
             status=Snapshot(ImportPhase.Opening,null);
-            Completion=Task.Run(()=>Run(openJournal,catalog,source,seed));
+            Completion=Task.Run(()=>Run(openJournal,catalog,source,seed,countStableSource));
         }
 
         public static PersonnelImportJob Start(string trustedPath,string channelId,string profileId,
@@ -85,8 +87,55 @@ namespace DisposablePersonnel.Persistence
                 catalog,source,knownTotal,batchSize,deterministicSeed??Guid.NewGuid().GetHashCode());
         }
 
-        public void RequestCancel() { Interlocked.Exchange(ref cancelRequested,1); }
-        private bool Canceled => Volatile.Read(ref cancelRequested)!=0;
+        public static PersonnelImportJob StartOfflineNamesForProfile(PersonnelDatabaseFiles files,
+            ServiceRoleCatalog catalog, string trustedPath, bool allowTactical = false, int batchSize = 64,
+            string legacyJournalPath = null)
+        {
+            if (files == null) throw new ArgumentNullException(nameof(files));
+            if (string.IsNullOrWhiteSpace(trustedPath))
+                throw new ArgumentException("Name file path required.", nameof(trustedPath));
+            return new PersonnelImportJob(() => files.OpenPersonnel(legacyJournalPath), files.ChannelId,
+                catalog, () => OfflineNameFile.Read(trustedPath, files.ChannelId, allowTactical).Entries,
+                null, batchSize, Guid.NewGuid().GetHashCode(), countStableSource: true);
+        }
+
+        public void RequestPause()
+        {
+            lock (controls) pauseRequested = true;
+        }
+
+        public void RequestResume()
+        {
+            lock (controls)
+            {
+                pauseRequested = false;
+                Monitor.Pulse(controls);
+            }
+        }
+
+        public void RequestCancel()
+        {
+            lock (controls)
+            {
+                Volatile.Write(ref cancelRequested, true);
+                Monitor.Pulse(controls);
+            }
+        }
+
+        private bool Canceled => Volatile.Read(ref cancelRequested);
+
+        private bool ContinueAtBoundary(ImportPhase phase)
+        {
+            lock (controls)
+            {
+                if (!pauseRequested || Canceled) return !Canceled;
+                Publish(ImportPhase.Paused, force: true);
+                while (pauseRequested && !Canceled) Monitor.Wait(controls);
+                if (Canceled) return false;
+                Publish(phase, force: true);
+                return true;
+            }
+        }
 
         private PersonnelImportStatus Snapshot(ImportPhase phase,string error)
         {
@@ -116,7 +165,7 @@ namespace DisposablePersonnel.Persistence
         }
 
         private PersonnelImportStatus Run(Func<PersonnelJournal> openJournal,
-            ServiceRoleCatalog catalog,Func<IEnumerable<PersonnelEntry>> source,int seed)
+            ServiceRoleCatalog catalog,Func<IEnumerable<PersonnelEntry>> source,int seed,bool countStableSource)
         {
             clock.Start();
             string phaseError="registry-open";
@@ -132,13 +181,17 @@ namespace DisposablePersonnel.Persistence
                     phaseError="source-read";
                     Publish(ImportPhase.Reading,force:true);
                     var random=new Random(seed);
-                    var enumerable=source();
+                    var enumerable=ContinueAtBoundary(ImportPhase.Reading) ? source() : Array.Empty<PersonnelEntry>();
                     if(enumerable==null) throw new InvalidOperationException("Missing source.");
+                    if (countStableSource && !Canceled && enumerable is IReadOnlyCollection<PersonnelEntry> rows)
+                        knownTotal = rows.Count;
+                    if (!Canceled) Publish(ImportPhase.Processing, force: true);
                     using(var iterator=enumerable.GetEnumerator())
                     {
                         while(!exhausted && !Canceled)
                         {
                             phaseError="source-read";
+                            if (!ContinueAtBoundary(ImportPhase.Processing)) break;
                             // Read at most one batch of input rows. Invalid/duplicate
                             // rows cannot force an unbounded fill loop.
                             for(int i=0;i<queue.BatchSize && !Canceled;i++)
@@ -159,13 +212,14 @@ namespace DisposablePersonnel.Persistence
                                     default: throw new InvalidOperationException("Unexpected import admission.");
                                 }
                             }
-                            peakPending=Math.Max(peakPending,queue.Progress().Pending);
-                            Publish(ImportPhase.Reading);
-                            if(Canceled) break;
+                            var pending = queue.Progress().Pending;
+                            peakPending=Math.Max(peakPending,pending);
+                            Publish(ImportPhase.Processing);
+                            if (pending == 0) continue;
+                            if (!ContinueAtBoundary(ImportPhase.Processing)) break;
                             var batch=queue.TakeBatch();
                             if(batch==null) continue;
                             phaseError="registry-write";
-                            Publish(ImportPhase.Processing);
                             var outcomes=store.ApplyBatch(batch.Candidates,catalog,random);
                             if(!queue.Acknowledge(batch,outcomes)) throw new InvalidOperationException("Batch acknowledgement failed.");
                             phaseError="registry-index";

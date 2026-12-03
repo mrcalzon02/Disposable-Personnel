@@ -42,3 +42,11 @@ Portable AudienceRegistrationQueue provides bounded single-owner candidate admis
 ## v0.15 continuous storage owner
 
 [Registry coordinator](REGISTRY-COORDINATOR.md) implements separate bounded routine and free personnel-control lanes on one journal worker, pause/resume, fair scheduling, progress, read index and nonblocking drain. Volatile queued work is not durable; paid/critical provider receipts require separate reliable persistence before enabling. Native profiling still required.
+
+## Offline import panel
+
+The host owns one `OfflineImportPanel` per active profile and supplies the trusted UTF-8 name file and its database scope. The panel starts a finite worker on explicit request. The worker opens storage and parses the file in the background. The bar is indeterminate while the source is being read. The total becomes available when the parser has a stable list of valid, unique names. Created, updated, unchanged and rejected rows contribute to the handled count after each batch is acknowledged.
+
+Poll the panel from the presentation thread. Its immutable view is reused until the worker publishes an update. Closing a menu leaves the profile-owned import active. Pause takes effect at the next bounded source or transaction boundary. Resume picks up the pending batch. Cancel retains committed rows, and a subsequent import can replay the same file. A stable application-data scope lets the same offline roster survive campaign changes. A finite import needs the scope's writer lock. Opening the same scope under a continuous Twitch worker reports an open failure.
+
+Portable fixtures run the panel against 2,000 and 10,000 names, verify the final counts against reopened SQLite files, and cover input repair, pause, resume and cancellation. In-game framerate and interaction still require the headed checks above.

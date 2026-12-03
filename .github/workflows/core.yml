@@ -6,6 +6,7 @@ on:
       - 'src/Core/**'
       - 'src/Persistence/**'
       - 'src/Providers/**'
+      - 'src/Presentation/**'
       - 'tests/Core.Tests/**'
       - '.github/workflows/core.yml'
   workflow_dispatch:
@@ -32,7 +33,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mkdir -p portable
-          for module in Core Persistence Providers; do
+          for module in Core Persistence Providers Presentation; do
             cp "src/${module}/bin/Release/netstandard2.0/DisposablePersonnel.${module}.dll" portable/
           done
       - uses: actions/upload-artifact@v4

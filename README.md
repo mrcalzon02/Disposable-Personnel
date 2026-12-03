@@ -6,7 +6,7 @@ A standalone Twitch-connected Quasimorph mod, with optional Streamlabs integrati
 
 ## Project status
 
-The portable build includes a campaign-independent SQLite personnel registry, separate operations and analytics databases, participation controls and the Twitch chat service. The existing Portable core workflow packages their three assemblies after its fixtures pass. An installable Quasimorph Workshop build and a live broadcaster sign-in are still outstanding.
+The portable build includes a campaign-independent SQLite personnel registry, separate operations and analytics databases, participation controls, the Twitch chat service and the offline import panel. The Portable core workflow packages the tested assemblies after its fixtures pass. Workshop installation and a live broadcaster sign-in still require qualification.
 
 ## Product contract
 
@@ -96,3 +96,7 @@ Windows Credential Manager holds the rotating refresh grant for each app and pro
 ### Viewer databases (v0.20)
 
 Twitch recruitment and offline imports share the broadcaster/profile roster across campaign saves. The mod keeps verified deployments and logistics in a separate operations database. Careers and session reports consume durable mission receipts in bounded pages. Existing journal users can import their roster and consent history on the background worker. See [database locations, upgrade behavior and worker APIs](docs/DATABASES.md).
+
+### Offline roster processing
+
+The offline import panel reads progress from committed SQLite batches. It offers pause, resume and cancel, and retains committed records when an import is canceled or retried. See the [processing contract](docs/PERFORMANCE.md#offline-import-panel).
