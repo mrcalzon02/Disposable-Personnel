@@ -1,4 +1,4 @@
-# Disposable Personnel — End-to-end design v0.3
+# Disposable Personnel — End-to-end design v0.4
 
 Status: proposed implementation baseline, 2026-12-02. Supersedes the separate-companion concept. Requirements from the owner are distinguished from configurable engineering defaults. No native hook signature is claimed verified until runtime inspection.
 
@@ -117,3 +117,7 @@ Developer builds package with verified game runtime, MCM required item, safe def
 - Unity password input: https://docs.unity3d.com/2017.4/Documentation/ScriptReference/UI.InputField.ContentType.html
 
 These are implementation reference entry points, not proof of live integration. Twitch public-client and installed chat authentication, and Unity password mode are documented; installed runtime and optional provider capabilities still require verification.
+
+## 12. Magnum Personnel Deck
+
+The owner requested an optional walkable room aboard the Magnum, accessible by a dedicated ship management button and physical elevator, with the boss under direct player control and viewer-named NPC crew milling about. The [Personnel Deck specification](PERSONNEL-DECK.md) defines its isolated scene lifecycle, elevator entrance/exit, reuse of the registry and speech bubbles, safeguards and acceptance. This is not a tactical mission and must not trigger recruitment assignment, redemption, game time, or clone state changes.

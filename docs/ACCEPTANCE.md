@@ -33,3 +33,7 @@ No items are marked implemented by this design commit. Use one main branch. Befo
 ## Initial scope
 
 Start with Stage 00 and Stage 01, then prove secure auth + one new mission with native viewer name + optional filtered speech bubble. No live account changes, real payments, hosted deployment or Workshop publication until corresponding authorized test and review. No claim of implementation without evidence.
+
+## Optional native Personnel Deck feature gate
+
+After Stage 05 and core scene discovery: add Magnum button, physical elevator entry/exit and boss movement; then named crew population, ambient behavior, optional bubbles and personnel interactions. Require headed interactive end-to-end evidence and failure/recovery tests in [PERSONNEL-DECK.md](PERSONNEL-DECK.md). No claim that the deck works until actual native navigation and return are verified. Core streaming release may omit the optional deck until qualified.
