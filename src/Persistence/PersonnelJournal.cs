@@ -20,10 +20,20 @@ namespace DisposablePersonnel.Persistence
             new Dictionary<string,PersonnelEntry>(StringComparer.Ordinal);
         private readonly FileStream stream;
         private bool disposed, faulted;
+        private long revision;
         public string ChannelId { get; }
         public string ProfileId { get; }
         public long RecoveredTailBytes { get; private set; }
         public int Count { get { EnsureUsable(); return rows.Count; } }
+        public long Revision { get { EnsureUsable(); return revision; } }
+
+        // Call only on the journal owner worker; returned index is immutable.
+        public PersonnelReadIndex CreateReadIndex(ServiceRoleCatalog catalog)
+        {
+            EnsureUsable();
+            if(catalog==null) throw new ArgumentNullException(nameof(catalog));
+            return new PersonnelReadIndex(ChannelId,ProfileId,revision,rows.Values,catalog);
+        }
 
         private PersonnelJournal(FileStream stream,string channelId,string profileId)
         {
@@ -124,6 +134,7 @@ namespace DisposablePersonnel.Persistence
                     if(!EqualBytes(Hash(payload),checksum))
                         throw new InvalidDataException("Registry checksum mismatch.");
                     foreach(var row in Decode(payload)) rows[row.ViewerId]=row;
+                    revision=checked(revision+1);
                 }
             }
             stream.Position=stream.Length;
@@ -279,6 +290,7 @@ namespace DisposablePersonnel.Persistence
                 throw;
             }
             foreach(var row in changed.Values) rows[row.ViewerId]=row;
+            revision=checked(revision+1);
         }
 
         public void Dispose()

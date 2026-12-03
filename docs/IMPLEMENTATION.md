@@ -124,3 +124,7 @@ Portable service-role and offline-source reference models: ServiceRoles.cs, Offl
 ## v0.12: durable finite registration
 
 [Registry persistence](REGISTRY-PERSISTENCE.md) advances W04 with a separate portable persistence assembly, background finite source worker, bounded commits, scope/checksum journal replay, progress snapshots and offline file reader. Explicit live intake, reliable critical transactions, consent changes, retention/compaction/indexed HR and native integration remain. No claim of full W04 acceptance.
+
+## v0.13: Human Resources read model
+
+[HR query](HR-QUERY.md) advances W04/W12: worker-published committed PersonnelReadIndex, indexed role/source/branch candidates, latest-only HrQueryWorker, cached page results, actual-presence snapshot contract and close/cancellation. Native terminal, durable history/preferences, live provider intake and headed evidence remain separate gates.

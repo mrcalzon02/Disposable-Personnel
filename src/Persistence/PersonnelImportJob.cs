@@ -41,6 +41,11 @@ namespace DisposablePersonnel.Persistence
     public sealed class PersonnelImportJob
     {
         private PersonnelImportStatus status;
+        private PersonnelReadIndex readIndex;
+        private long lastIndexPublished=-1000;
+        // A possibly older committed snapshot while import is running. Null until
+        // the journal has opened/replayed; native UI should display loading then.
+        public PersonnelReadIndex ReadIndex => Volatile.Read(ref readIndex);
         private int cancelRequested;
         private readonly AudienceRegistrationQueue queue;
         private readonly long? knownTotal;
@@ -91,6 +96,16 @@ namespace DisposablePersonnel.Persistence
             return next;
         }
 
+        private void PublishIndex(PersonnelJournal store,ServiceRoleCatalog catalog,bool force=false)
+        {
+            var previous=ReadIndex;
+            if(previous!=null&&previous.JournalRevision==store.Revision)return;
+            if(!force&&previous!=null&&previous.Count>0&&clock.ElapsedMilliseconds-lastIndexPublished<1000)return;
+            var next=store.CreateReadIndex(catalog);
+            Volatile.Write(ref readIndex,next);
+            lastIndexPublished=clock.ElapsedMilliseconds;
+        }
+
         private PersonnelImportStatus Run(string path,string channel,string profile,
             ServiceRoleCatalog catalog,Func<IEnumerable<PersonnelEntry>> source,int seed)
         {
@@ -103,6 +118,8 @@ namespace DisposablePersonnel.Persistence
                 using(var store=PersonnelJournal.Open(path,channel,profile))
                 {
                     recoveredTail=store.RecoveredTailBytes;
+                    phaseError="registry-index";
+                    PublishIndex(store,catalog,true);
                     phaseError="source-read";
                     Publish(ImportPhase.Reading,force:true);
                     var random=new Random(seed);
@@ -142,9 +159,13 @@ namespace DisposablePersonnel.Persistence
                             Publish(ImportPhase.Processing);
                             var outcomes=store.ApplyBatch(batch.Candidates,catalog,random);
                             if(!queue.Acknowledge(batch,outcomes)) throw new InvalidOperationException("Batch acknowledgement failed.");
+                            phaseError="registry-index";
+                            PublishIndex(store,catalog);
                             Publish(ImportPhase.Processing);
                         }
                     }
+                    phaseError="registry-index";
+                    PublishIndex(store,catalog,true);
                     phaseError="registry-close";
                 }
                 if(exhausted && queue.Progress().Complete) return Publish(ImportPhase.Completed,force:true);

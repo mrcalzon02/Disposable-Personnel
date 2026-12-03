@@ -62,3 +62,7 @@ Optional offline-file personnel dialogue and synthetic bubble fixtures: [specifi
 ### Progressive registration storage (v0.12)
 
 [Registry persistence](docs/REGISTRY-PERSISTENCE.md) adds a real background finite-import worker, checksummed local batch journal, immutable progress and offline UTF-8 file reading. Initial roles survive restarts and repeated import. Portable tests run synthetic files; native progress rendering, live intake, consent/transfer transactions, indexed HR and actual runtime integration remain outstanding.
+
+### Human Resources search foundation (v0.13)
+
+[HR query and snapshots](docs/HR-QUERY.md) adds immutable committed roster indexes, background latest-only searches, role/source/presence filters, cached paging and read access during ongoing imports. Native terminal and dossier rendering remain outstanding.

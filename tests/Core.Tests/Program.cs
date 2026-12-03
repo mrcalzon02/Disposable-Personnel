@@ -613,9 +613,117 @@ internal static class Program
         finally { System.IO.Directory.Delete(dir,true); }
     }
 
+    private static HrQueryStatus AwaitHr(HrQueryWorker worker,long request)
+    {
+        bool ready=System.Threading.SpinWait.SpinUntil(()=>{
+            var s=worker.Status;
+            return s.RequestId==request&&(s.Phase==HrQueryPhase.Ready||s.Phase==HrQueryPhase.Failed);
+        },TimeSpan.FromSeconds(15));
+        Check(ready,"HR worker timeout");
+        var result=worker.Status;
+        Check(result.Phase==HrQueryPhase.Ready,"HR query failed");
+        return result;
+    }
+
+    private static void IndexedHrSearchAndPaging()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        try
+        {
+            var catalog=Catalog();
+            var offline=OfflineNames.Parse("fixture-channel","Crew Offline\nCrew Other",false).Entries;
+            var job=PersonnelImportJob.Start(path,"fixture-channel","profile-A",catalog,()=>
+                Enumerable.Range(0,9998).Select(i=>new PersonnelEntry("fixture-channel","hr-"+i,
+                    "Crew "+i.ToString("D5"),true,tacticalAllowed:false)).Concat(offline),10000,64,3);
+            Check(job.Completion.GetAwaiter().GetResult().Phase==ImportPhase.Completed,"HR import");
+            var index=job.ReadIndex;
+            Check(index!=null&&index.Count==10000&&index.EligibleCount==10000&&index.JournalRevision>0,"Committed index");
+            Check(index.Find("hr-9997").Alias=="Crew 09997"&&index.Find("missing")==null,"Direct ID index");
+            var presence=new HrPresence("fixture-channel","profile-A","visit",new[]{"hr-0","hr-9997",offline[0].ViewerId});
+            using(var worker=new HrQueryWorker("fixture-channel","profile-A"))
+            {
+                var criteria=new HrCriteria(presence:presence);
+                var first=AwaitHr(worker,worker.Submit(index,criteria)).Page;
+                Check(first.TotalRegistered==10000&&first.TotalMatches==10000&&first.Rows.Count==50&&
+                    first.NextOffset==50&&first.ExaminedForFilter==10000,"First page");
+                Check(first.Rows[0].Person.ViewerId=="hr-0"&&first.Rows[0].Aboard==true,"Presence indicator");
+                var second=AwaitHr(worker,worker.Submit(index,criteria,50)).Page;
+                Check(second.ReusedFilter&&second.ExaminedForFilter==0&&second.Rows[0].Person.ViewerId=="hr-50"&&
+                    second.PreviousOffset==0,"Page reuse without scan");
+                var last=AwaitHr(worker,worker.Submit(index,criteria,int.MaxValue,50)).Page;
+                Check(last.Offset==9950&&last.Rows.Count==50&&last.NextOffset==null,"Clamp stale page");
+                var onShip=AwaitHr(worker,worker.Submit(index,new HrCriteria(presence:presence,presenceFilter:HrPresenceFilter.Aboard))).Page;
+                Check(onShip.TotalMatches==3&&onShip.Rows.All(r=>r.Aboard==true),"Aboard only");
+                var elsewhere=AwaitHr(worker,worker.Submit(index,new HrCriteria(presence:presence,presenceFilter:HrPresenceFilter.Elsewhere))).Page;
+                Check(elsewhere.TotalMatches==9997&&elsewhere.Rows.All(r=>r.Aboard==false),"Elsewhere");
+                var local=AwaitHr(worker,worker.Submit(index,new HrCriteria("offline",PersonnelSource.Offline,ServiceBranch.Crew))).Page;
+                Check(local.TotalMatches==1&&local.ExaminedForFilter==2&&local.Rows[0].Person.Source==PersonnelSource.Offline,
+                    "Smallest index and case-insensitive substring");
+                long final=0;
+                for(int i=0;i<300;i++)
+                    final=worker.Submit(index,new HrCriteria(i==299?"09997":"not-found-"+i));
+                var latest=AwaitHr(worker,final);
+                Check(latest.Page.TotalMatches==1&&latest.Page.Rows.Single().Person.ViewerId=="hr-9997","Latest search wins");
+                var invalid=new HrPresence("fixture-channel","foreign","visit",new[]{"hr-0"});
+                Throws<ArgumentException>(()=>worker.Submit(index,new HrCriteria(presence:invalid)));
+                Throws<ArgumentOutOfRangeException>(()=>worker.Submit(index,criteria,0,101));
+                worker.Dispose();
+                Check(worker.Status.Phase==HrQueryPhase.Closed&&worker.Status.Page==null,"Close clears");
+                Throws<ObjectDisposedException>(()=>worker.Submit(index,criteria));
+            }
+            using(var store=PersonnelJournal.Open(path,"fixture-channel","profile-A"))
+            {
+                store.ApplyBatch(new[]{new PersonnelEntry("fixture-channel","hr-0","Renamed",true)},catalog,new Random(9));
+                var newer=store.CreateReadIndex(catalog);
+                Check(index.Find("hr-0").Alias=="Crew 00000"&&newer.Find("hr-0").Alias=="Renamed"&&
+                    newer.JournalRevision>index.JournalRevision,"Immutable revisions");
+                using(var worker=new HrQueryWorker("fixture-channel","profile-A"))
+                {
+                    var criteria=new HrCriteria("Renamed");
+                    Check(AwaitHr(worker,worker.Submit(index,criteria)).Page.TotalMatches==0,"Old snapshot");
+                    var updated=AwaitHr(worker,worker.Submit(newer,criteria)).Page;
+                    Check(updated.TotalMatches==1&&!updated.ReusedFilter,"New revision invalidates cache");
+                }
+            }
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
+    private static void HrWhileImporting()
+    {
+        string dir=TempRegistryDirectory();
+        string path=System.IO.Path.Combine(dir,"registry.bin");
+        try
+        {
+            using(var entered=new System.Threading.ManualResetEventSlim(false))
+            using(var release=new System.Threading.ManualResetEventSlim(false))
+            {
+                var job=PersonnelImportJob.Start(path,"fixture-channel","profile-A",Catalog(),
+                    ()=>BlockingSource(entered,release),5,4,5);
+                bool reached=entered.Wait(TimeSpan.FromSeconds(15));
+                try
+                {
+                    Check(reached&&!job.Completion.IsCompleted,"Import still active");
+                    var snapshot=job.ReadIndex;
+                    Check(snapshot!=null&&snapshot.Count==4,"Committed intermediate index");
+                    using(var worker=new HrQueryWorker("fixture-channel","profile-A"))
+                    {
+                        var page=AwaitHr(worker,worker.Submit(snapshot,new HrCriteria("before"))).Page;
+                        Check(page.TotalMatches==4&&!job.Completion.IsCompleted,"HR works without waiting on locked journal");
+                    }
+                }
+                finally { release.Set(); }
+                Check(job.Completion.GetAwaiter().GetResult().Phase==ImportPhase.Completed&&job.ReadIndex.Count==5,
+                    "Final index catches up");
+            }
+        }
+        finally { System.IO.Directory.Delete(dir,true); }
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks, ServiceRolePreferences, OfflineNameSources, AmbienceCatalogFixtures, AmbienceSchedulingAndIsolation, VisibilityGatedSpeech, BoundedAudienceRegistration, DurableRegistrationAndRecovery, LargeBackgroundRegistration, RegistrationCancellationAndSourceFailure, OfflineFileWorker, IndexedHrSearchAndPaging, HrWhileImporting };
         int failed = 0;
         foreach (var test in cases)
         {

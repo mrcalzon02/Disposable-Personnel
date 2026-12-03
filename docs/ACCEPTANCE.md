@@ -67,3 +67,7 @@ See [performance specification](PERFORMANCE.md). Require visibility-only fresh s
 ## Durable finite registration fixtures (v0.12)
 
 See [registry persistence](REGISTRY-PERSISTENCE.md). Verify temporary-file commit/reopen, 10k import and replay, bounded batches, cancellation, corrupt vs incomplete suffix, scope isolation, UTF-8 and source failure. Native progress UI, real game-thread timing and provider/critical transaction gates remain outstanding.
+
+## HR query qualification (v0.13)
+
+See [HR query](HR-QUERY.md). Portable IndexedHrSearchAndPaging and HrWhileImporting fixtures exercise 10k records, bounded pages, cached filters, latest-only query and scope, immutable revisions and query while journal remains locked by an active import. Native input, UI virtualization, actual actor presence and frame timing still require headed proof.
