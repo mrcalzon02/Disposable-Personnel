@@ -106,3 +106,7 @@ Targeting netstandard2.0 is provisional. Console fixture harness targets net8.0 
 ## 9. Release evidence
 
 For each work package record base commit, files, test and observed result; after push read back exact head. CI must identify tested commit. Native UI/scene/Streamlabs evidence must be captured on authorized headed runner, never label a mock-up actual gameplay. Before destructive changes perform scope/target/backup/dependencies/rollback/verification preflight. Only actual build/load/run and required enabled integration failures block release; visual polish and balance are diagnostics unless preventing required workflow. No live account changes, real redemptions, hosted deployment or Workshop publication before matching authorized acceptance. Public release documents disabled/unsupported capabilities.
+
+## v0.9 extension
+
+[Offline recruitment and simulation](OFFLINE-RECRUITMENT.md) specifies additional role/source and offline simulation work in W01/W04/W06/W09/W10/W12/W14. The portable OfflineSimulation scheduler implements deterministic single-check categorical probability, toggles and safety gates. Native role catalog, file I/O, durable no-reroll journal, provider settlement and real dispatcher remain separate implementation gates.

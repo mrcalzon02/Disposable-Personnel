@@ -49,3 +49,7 @@ See [engagement specification](ENGAGEMENT.md). Validate event-derived metrics an
 ## Implementation blueprint and initial portable fixtures (0.8)
 
 See [implementation blueprint](IMPLEMENTATION.md) for W00–W18 dependencies and native discovery contracts. The initial portable code models roster/crew planning, mission result idempotency, and quantity-lot conservation; fixture harness exercises these independent rules. This does not qualify actual native actor allocation, inventory transfers, secure storage, crash persistence, or any provider integration. CI evidence must be read back for the exact commit. Native discovery script inventories files only; inspect actual runtime signatures before any native patches. No phase marked complete merely because source is committed.
+
+## Offline recruitment and simulation qualification
+
+Use [offline recruitment and simulation](OFFLINE-RECRUITMENT.md) gates. Portable OfflineSimulationChecks verifies defaults, toggles, chance range, invalid sum, disabled Twitch requirement, safe boundary, one check per turn, no reroll and restored checkpoint. Actual offline actor/name, role catalog, durable replay and native stock/action proof remain required.

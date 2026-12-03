@@ -129,3 +129,7 @@ The owner requested an optional walkable room aboard the Magnum, accessible by a
 ## 13. Personnel progression and engagement
 
 The [engagement specification](ENGAGEMENT.md) defines source-attributed career metrics, cosmetic ranks and achievements, optional audience participation, useful ship facilities, private corporate analytics, highlight bookmarks/optional provider markers and session reports. The owner asked to simplify most contextual interactions: keep ambient crew idle/wander/sit/work and optional speech bubbles, no default choreographed viewer arrivals, processions, ceremonies or reactions. Preserve the existing population cap and logistics conservation rules. No artificial engagement, individual watch-time inference or compulsory monetization.
+
+## 14. Service classifications and offline play (v0.9)
+
+[Offline recruitment and simulation](OFFLINE-RECRUITMENT.md) adds a free random initial crew/clone/bot classification, loyalty-funded specific transfers, free noncombat/retirement, optional local name file, and explicitly opt-in simulated audience interventions when Twitch is disabled. These rules supersede unrestricted enlistment. No fabricated provider activity or free stock; preserve the 50-crew cap.

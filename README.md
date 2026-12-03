@@ -20,7 +20,7 @@ Design baseline v0.7; implementation blueprint v0.8 and initial portable C# doma
 - All secret entry uses password masking, and secrets never enter Git, Workshop assets, logs, saves, or public overlay state.
 - Vanilla play remains unaffected when integrations are disabled, unavailable, or incompatible.
 
-Read [design specification](docs/DESIGN.md) and [acceptance and development gates](docs/ACCEPTANCE.md). See [Magnum Personnel Deck](docs/PERSONNEL-DECK.md) for the native social-space design. See [Magnum logistics](docs/LOGISTICS.md) for stock-backed call-ins and quantum recall. See [personnel progression and engagement](docs/ENGAGEMENT.md) for cosmetic careers, optional audience activities, analytics, reports, and restrained ambient behavior. See [implementation blueprint](docs/IMPLEMENTATION.md) and [native wireframes](docs/UI-WIREFRAMES.md). Main is the canonical branch. No release claims without readback and actual evidence.
+Read [design specification](docs/DESIGN.md) and [acceptance and development gates](docs/ACCEPTANCE.md). See [Magnum Personnel Deck](docs/PERSONNEL-DECK.md) for the native social-space design. See [Magnum logistics](docs/LOGISTICS.md) for stock-backed call-ins and quantum recall. See [personnel progression and engagement](docs/ENGAGEMENT.md) for cosmetic careers, optional audience activities, analytics, reports, and restrained ambient behavior. See [implementation blueprint](docs/IMPLEMENTATION.md) and [native wireframes](docs/UI-WIREFRAMES.md). See [offline recruitment and simulation](docs/OFFLINE-RECRUITMENT.md) for service classifications, local name lists and configurable offline events. Main is the canonical branch. No release claims without readback and actual evidence.
 
 ## Planned source layout
 

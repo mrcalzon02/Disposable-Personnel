@@ -141,9 +141,57 @@ internal static class Program
         Throws<ArgumentOutOfRangeException>(() => new SupplyLot("save-A", "mission-4", "bad", "bad", 0));
     }
 
+    private sealed class FixedRoll : Random
+    {
+        private readonly int value;
+        public FixedRoll(int value) { this.value = value; }
+        public override int Next(int maxValue)
+        {
+            if (value < 0 || value >= maxValue) throw new Exception("Unexpected random range");
+            return value;
+        }
+    }
+
+    private static void OfflineSimulationChecks()
+    {
+        var defaults = SimulationSettings.Default();
+        Check(!defaults.Enabled && defaults.TurnInterval == 10 && defaults.NoEventBasisPoints == 7400, "Opt-in defaults");
+        var settings = new SimulationSettings(true, 10, new[] {
+            new SimulationRule(SimulatedAction.Medical, true, 500),
+            new SimulationRule(SimulatedAction.Ammunition, false, 10000),
+            new SimulationRule(SimulatedAction.Food, true, 300)
+        });
+        Check(settings.NoEventBasisPoints == 9200, "Disabled rule has no weight");
+        Throws<ArgumentException>(() => new SimulationSettings(true, 10, new[] {
+            new SimulationRule(SimulatedAction.Medical, true, 6000),
+            new SimulationRule(SimulatedAction.Food, true, 5000)
+        }));
+        Throws<ArgumentException>(() => new SimulationSettings(true, 10, new[] {
+            new SimulationRule(SimulatedAction.Medical, false, 1),
+            new SimulationRule(SimulatedAction.Medical, true, 1)
+        }));
+        var scheduler = new OfflineSimulation("save-A", "mission-4", settings);
+        Check(scheduler.Evaluate(10, true, true, null, null).Decision == SimulationDecision.Inactive, "Twitch enabled, even disconnected");
+        Check(scheduler.Evaluate(10, false, false, null, null).Decision == SimulationDecision.Unsafe, "Unsafe boundary");
+        Check(scheduler.Evaluate(9, false, true, null, null).Decision == SimulationDecision.NotDue, "Not due");
+        var first = scheduler.Evaluate(10, false, true, new FixedRoll(499), _ => true);
+        Check(first.Decision == SimulationDecision.Selected && first.Intent.Action == SimulatedAction.Medical &&
+            first.Intent.SaveLineageId == "save-A" && first.Intent.MissionId == "mission-4" &&
+            first.Intent.ReceiptId == "offline-check:10", "First categorical range");
+        Check(scheduler.Evaluate(10, false, true, null, null).Decision == SimulationDecision.AlreadyChecked, "Duplicate turn");
+        Check(scheduler.Evaluate(20, false, true, new FixedRoll(500), _ => false).Decision == SimulationDecision.NotPermitted, "No reroll on unavailable action");
+        Check(scheduler.Evaluate(30, false, true, new FixedRoll(799), _ => true).Intent.Action == SimulatedAction.Food, "Second range");
+        Check(scheduler.Evaluate(40, false, true, new FixedRoll(800), _ => true).Decision == SimulationDecision.NoEvent, "No-event range");
+        Check(scheduler.Evaluate(100, false, true, new FixedRoll(0), _ => true).Intent.Turn == 100, "No catch-up");
+        var resumed = new OfflineSimulation("save-A", "mission-4", settings, scheduler.LastCheckedTurn);
+        Check(resumed.Evaluate(90, false, true, null, null).Decision == SimulationDecision.AlreadyChecked &&
+            resumed.Evaluate(100, false, true, null, null).Decision == SimulationDecision.AlreadyChecked, "Restored checkpoint");
+        Check(new OfflineSimulation("save-A", "mission-4", defaults).Evaluate(10, false, true, null, null).Decision == SimulationDecision.Inactive, "Default disabled");
+    }
+
     private static int Main()
     {
-        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty };
+        var cases = new Action[] { CrewCapAndEligibility, CrewSamplingAndStableRemoval, HrPaging, MissionReceipts, QuantumRecovery, SupplyScopeAndUncertainty, OfflineSimulationChecks };
         int failed = 0;
         foreach (var test in cases)
         {
