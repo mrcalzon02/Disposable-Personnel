@@ -40,6 +40,18 @@ namespace DisposablePersonnel.Persistence
             }, cancellation);
         }
 
+        // Only independently matched native markers and a verified terminal
+        // event may address the same durable assignment receipt.
+        public Task<MutationResult> RecordFromMarkersAsync(MissionProgressKind progress, string sessionMarker,
+            string dungeonMarker, MissionResult verifiedResult, string sessionId = null,
+            CancellationToken cancellation = default)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var key = RaidIdentityMarker.Match(sessionMarker, dungeonMarker);
+            return key == null ? Task.FromResult(MutationResult.Rejected) :
+                RecordAsync(progress, key, verifiedResult, sessionId, cancellation);
+        }
+
         // Synchronize committed receipts before reading the dossier. A read
         // interrupted between pages can continue from the persisted cursor.
         public Task<CareerTotals> ReadCareerAsync(string viewerId, CancellationToken cancellation = default)

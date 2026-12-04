@@ -30,6 +30,7 @@ namespace DisposablePersonnel.Mod
                 {
                     NativeMissionObservation.Install();
                     NativeSaveObservation.Install();
+                    NativeResultObservation.Install();
                 }
             }
             catch (Exception)

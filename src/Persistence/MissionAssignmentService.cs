@@ -40,6 +40,18 @@ namespace DisposablePersonnel.Persistence
             return Task.Run(() => Resolve(key, actualCloneRoleId, entry, cancellation), cancellation);
         }
 
+        // Native marker-based entry. The caller must independently verify the
+        // session and active body (or their successful fresh in-memory creation),
+        // native load outcome, actual spawned clone role and entry kind.
+        public Task<DeploymentRecord> ResolveFromMarkersAsync(string sessionMarker, string dungeonMarker,
+            string actualCloneRoleId, MissionEntryKind entry, CancellationToken cancellation = default)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!Enum.IsDefined(typeof(MissionEntryKind), entry)) throw new ArgumentOutOfRangeException(nameof(entry));
+            var key = RaidIdentityMarker.Match(sessionMarker, dungeonMarker);
+            return key == null ? Task.FromResult<DeploymentRecord>(null) : ResolveAsync(key, actualCloneRoleId, entry, cancellation);
+        }
+
         // Call only after the native adapter verifies a complete written revision
         // and its raid key. Observing part of a save does not authorize a binding.
         public Task<MutationResult> RecordVerifiedSaveRevisionAsync(DeploymentKey key, string fingerprint,

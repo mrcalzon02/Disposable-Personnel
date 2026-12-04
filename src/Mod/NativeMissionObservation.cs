@@ -173,9 +173,10 @@ namespace DisposablePersonnel.Mod
 
         private static void BeforeSaveLoad() => ResetAtMainMenu();
 
-        private static void AfterSaveLoad(object __instance, object __result)
+        private static void AfterSaveLoad(object __instance, object __result, ref bool __1, bool __runOriginal)
         {
-            if (!Equals(successfulLoad, __result)) return;
+            // Success can include a fallback into space rather than the requested dungeon.
+            if (!__runOriginal || __1 || !Equals(successfulLoad, __result)) return;
             try
             {
                 var observed = ReadRaid((State)saveState.GetValue(__instance));
