@@ -12,12 +12,12 @@ namespace DisposablePersonnel.Mod
         private TwitchConnectionView twitchDrawn;
         private RectTransform connectionsPanel;
         private Text twitchAccount, twitchStatus, twitchPersonnel, recruitmentLabel, connectLabel, suspendLabel;
-        private Button connectTwitch, suspendTwitch, disconnectTwitch, recruitment, browseTwitch;
+        private Button connectTwitch, resumeSaved, suspendTwitch, disconnectTwitch, recruitment, browseTwitch;
 
         private void BuildConnections(TwitchConnectionPanel controller)
         {
             twitch = controller ?? throw new ArgumentNullException(nameof(controller));
-            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 324);
+            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 362);
             connectionsPanel.gameObject.AddComponent<Image>().color = BackgroundColor;
             AddLabel(Row(connectionsPanel, "Connections title", 12, -10, 296, 26),
                 "Twitch Connections", 18, TextAnchor.MiddleLeft);
@@ -39,12 +39,14 @@ namespace DisposablePersonnel.Mod
             disconnectTwitch = AddButton(Row(connectionsPanel, "Disconnect", 302, -148, 120, 32),
                 "Unpair", () => twitch.TryDisconnect(), out _);
 
-            AddLabel(Row(connectionsPanel, "Channel notice", 12, -189, 410, 42),
+            resumeSaved = AddButton(Row(connectionsPanel, "Resume saved pairing", 12, -188, 410, 30),
+                "Resume saved pairing (no browser)", () => twitch.TryResumeSaved(), out _);
+            AddLabel(Row(connectionsPanel, "Channel notice", 12, -227, 410, 42),
                 "Tell viewers their chat names may become crew names before enabling recruitment. !retire opts out.",
                 14, TextAnchor.MiddleLeft);
-            recruitment = AddButton(Row(connectionsPanel, "Recruitment", 12, -241, 410, 32),
+            recruitment = AddButton(Row(connectionsPanel, "Recruitment", 12, -279, 410, 32),
                 "Notice shared · Enable recruitment", ToggleRecruitment, out recruitmentLabel);
-            browseTwitch = AddButton(Row(connectionsPanel, "Twitch personnel", 12, -282, 410, 30),
+            browseTwitch = AddButton(Row(connectionsPanel, "Twitch personnel", 12, -320, 410, 30),
                 "Browse Twitch personnel", OpenTwitchRoster, out _);
             connectionsPanel.gameObject.SetActive(false);
         }
@@ -81,6 +83,7 @@ namespace DisposablePersonnel.Mod
                 ? string.Format(CultureInfo.CurrentCulture, "{0:N0} registered personnel", view.RegisteredPersonnel.Value)
                 : "";
             connectTwitch.interactable = view.CanConnect;
+            resumeSaved.interactable = view.CanConnect && !view.IsPaired;
             suspendTwitch.interactable = view.CanSuspend;
             disconnectTwitch.interactable = view.CanDisconnect;
             recruitment.interactable = view.CanChangeRecruitment;

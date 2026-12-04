@@ -11,6 +11,8 @@ on:
       - 'tests/Core.Tests/**'
       - 'tests/NativeTrace/**'
       - 'tools/verify_native_save_trace.py'
+      - 'tools/build_native_test_package.py'
+      - 'config/twitch-public-client-id.txt'
       - '.github/workflows/core.yml'
   workflow_dispatch:
 permissions:
@@ -32,7 +34,7 @@ jobs:
         run: dotnet build tests/Core.Tests/Core.Tests.csproj --configuration Release
       - name: Execute fixture groups
         run: dotnet run --project tests/Core.Tests/Core.Tests.csproj --configuration Release --no-build
-      - name: Check sanitized native trace verifier
+      - name: Check native trace verifier and packaging configuration
         if: runner.os == 'Linux'
         run: python3 -B -m unittest discover -s tests/NativeTrace -v
       - name: Collect tested mod assemblies

@@ -28,6 +28,7 @@ internal static class TwitchConnectionPanelTests
     {
         DisabledBuild();
         ConnectRecruitSuspendAndRevoke();
+        ResumeSavedPairingWithoutBrowser();
     }
 
     private static void DisabledBuild()
@@ -40,13 +41,38 @@ internal static class TwitchConnectionPanelTests
             "An unconfigured build exposed Twitch actions or a fabricated roster count.");
         Check(!panel.CanBrowseRoster && panel.CreateRosterBrowser(Roles) == null,
             "An unconfigured build exposed a Twitch roster.");
-        Check(!panel.TryConnect() && !panel.TrySuspend() && !panel.TryDisconnect(),
+        Check(!panel.TryConnect() && !panel.TryResumeSaved() && !panel.TrySuspend() && !panel.TryDisconnect(),
             "An unconfigured build accepted a Twitch action.");
         panel.SetRecruitmentEnabled(true);
         panel.StopAsync().WaitAsync(Deadline).GetAwaiter().GetResult();
         panel.Tick();
         Check(!panel.View.RecruitmentEnabled && browserOpens == 0,
             "An unconfigured build activated recruitment or opened a browser.");
+    }
+
+    private static void ResumeSavedPairingWithoutBrowser()
+    {
+        using var profile = new Profile();
+        int browserOpens = 0;
+        var panel = new TwitchConnectionPanel(profile.Create, _ => browserOpens++);
+        try
+        {
+            Check(panel.TryResumeSaved(), "Saved-only attempt could not start.");
+            Until(panel, () => panel.View.CanConnect, "Missing saved grant did not settle.");
+            Check(profile.Http.Requests == 0 && browserOpens == 0 && !panel.View.IsPaired &&
+                panel.View.Status.Contains("No usable saved pairing", StringComparison.Ordinal),
+                "A missing saved grant started fresh authorization or falsely claimed pairing.");
+
+            profile.Vault.Replace(new TwitchAccessSession(Client, Channel, AccessToken, "fixture-refresh", 3600));
+            Check(panel.TryResumeSaved(), "Existing saved grant could not be resumed.");
+            Until(panel, () => profile.Service.Phase == TwitchConnectionPhase.Connected && panel.View.CanChangeRecruitment,
+                "Saved grant did not establish a verified connection.");
+            Check(panel.View.PairedAccount == "@fixture_streamer" && panel.View.SavedForRestart &&
+                !panel.View.RecruitmentEnabled && browserOpens == 0 && !profile.Http.DeviceRequested.Task.IsCompleted &&
+                profile.Http.TokenRequests == 1 && panel.CanBrowseRoster,
+                "Saved-only resume opened a browser, opted into recruitment, or failed to restore the verified scope.");
+        }
+        finally { panel.StopAsync().WaitAsync(Deadline).GetAwaiter().GetResult(); }
     }
 
     private static void ConnectRecruitSuspendAndRevoke()

@@ -57,7 +57,7 @@ namespace DisposablePersonnel.Presentation
         private BrowserRequest browserRequest;
         private TwitchConnectionView view;
         private int recruitment;
-        private bool browserOpened, closing;
+        private bool browserOpened, closing, savedOnly;
 
         private sealed class BrowserRequest
         {
@@ -172,21 +172,29 @@ namespace DisposablePersonnel.Presentation
                     browserOpened ? "Approve Twitch in your browser." : "Connecting to Twitch…";
                 case TwitchConnectionPhase.Connected: return service.SavedForRestart ? "Twitch connected." : "Twitch connected for this session.";
                 case TwitchConnectionPhase.Reconnecting: return "Reconnecting to Twitch…";
-                case TwitchConnectionPhase.AuthorizationRequired: return "Twitch authorization required.";
+                case TwitchConnectionPhase.AuthorizationRequired: return savedOnly
+                    ? "No usable saved pairing. Sign in with Twitch to authorize."
+                    : "Twitch authorization required.";
                 case TwitchConnectionPhase.Failed: return "Twitch connection failed.";
                 default: return service.PairedAccount != null ? "Chat is suspended. Resume when ready." : "Twitch is offline.";
             }
         }
 
-        public bool TryConnect()
+        public bool TryConnect() => BeginConnection(false);
+
+        // A saved-only attempt is explicit, but cannot launch a browser or begin a new device grant.
+        public bool TryResumeSaved() => BeginConnection(true);
+
+        private bool BeginConnection(bool onlySaved)
         {
             if (!View.CanConnect) return false;
+            savedOnly = onlySaved;
             disconnecting = null;
             browserOpened = false;
             runStop?.Dispose();
             runStop = new CancellationTokenSource();
             Volatile.Write(ref recruitment, 0);
-            running = service.RunAsync(RequestBrowser, runStop.Token);
+            running = service.RunAsync(onlySaved ? (Func<Uri, CancellationToken, Task>)null : RequestBrowser, runStop.Token);
             return true;
         }
 
