@@ -31,6 +31,8 @@ namespace DisposablePersonnel.Mod
                     NativeMissionObservation.Install();
                     NativeSaveObservation.Install();
                     NativeResultObservation.Install();
+                    if (Environment.GetEnvironmentVariable("DISPOSABLE_PERSONNEL_RAID_MARKERS") == "1")
+                        NativeRaidMarkerTransport.Install();
                 }
             }
             catch (Exception)
@@ -52,6 +54,7 @@ namespace DisposablePersonnel.Mod
         public static void MainMenuStarted(IModContext context)
         {
             NativeMissionObservation.ResetAtMainMenu();
+            NativeRaidMarkerTransport.ClearCampaign();
             McmFallback.Initialize(AttachOfflinePanel);
         }
 

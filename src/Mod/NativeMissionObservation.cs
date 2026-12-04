@@ -145,7 +145,11 @@ namespace DisposablePersonnel.Mod
         }
 
         [Hook(ModHookType.SpaceStarted)]
-        public static void SpaceStarted(IModContext context) => ResetAtMainMenu();
+        public static void SpaceStarted(IModContext context)
+        {
+            ResetAtMainMenu();
+            NativeRaidMarkerTransport.ClearRaid();
+        }
 
         [Hook(ModHookType.DungeonFinished)]
         public static void DungeonFinished(IModContext context)
@@ -157,6 +161,7 @@ namespace DisposablePersonnel.Mod
         private static void BeforeManualRaid(object __instance, object __1)
         {
             ResetAtMainMenu();
+            NativeRaidMarkerTransport.ClearRaid();
             if (__1 == null) return;
             try
             {
@@ -212,6 +217,7 @@ namespace DisposablePersonnel.Mod
             }
             catch (Exception) { activeRaid = default; }
             CurrentEntry = entry;
+            NativeRaidMarkerTransport.DungeonStarted(entry, context?.State);
             Debug.Log("[Disposable Personnel] Initialized dungeon observation " + entry + ".");
         }
     }
