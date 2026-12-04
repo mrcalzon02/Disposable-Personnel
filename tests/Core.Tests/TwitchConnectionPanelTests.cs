@@ -38,6 +38,8 @@ internal static class TwitchConnectionPanelTests
         Check(!panel.View.CanConnect && !panel.View.CanSuspend && !panel.View.CanDisconnect &&
             !panel.View.CanChangeRecruitment && panel.View.RegisteredPersonnel == null && !panel.View.IsPaired && !panel.View.SavedForRestart,
             "An unconfigured build exposed Twitch actions or a fabricated roster count.");
+        Check(!panel.CanBrowseRoster && panel.CreateRosterBrowser(Roles) == null,
+            "An unconfigured build exposed a Twitch roster.");
         Check(!panel.TryConnect() && !panel.TrySuspend() && !panel.TryDisconnect(),
             "An unconfigured build accepted a Twitch action.");
         panel.SetRecruitmentEnabled(true);
@@ -96,19 +98,43 @@ internal static class TwitchConnectionPanelTests
                 profile.Service.Roster.Find("disabled-viewer") == null,
                 "The controller displayed a count that disagreed with the committed SQLite roster.");
 
+            using var roster = panel.CreateRosterBrowser(Roles);
+            Check(roster != null && panel.CanBrowseRoster, "Verified broadcaster roster is unavailable.");
+            roster.Open();
+            Until(panel, () => { roster.Tick(); return roster.View.Phase == RosterBrowserPhase.Ready; },
+                "The Twitch roster did not load its committed SQLite records.");
+            Check(roster.View.Page.TotalRegistered == 1 && roster.View.Page.Rows[0].Person.ViewerId == "enabled-viewer",
+                "The browser did not read the paired channel's own database.");
+            profile.Chat("second-viewer", "second-accepted-chat");
+            Until(panel, () => { roster.Tick(); return roster.View.Phase == RosterBrowserPhase.Ready &&
+                roster.View.Page.TotalRegistered == 2; }, "The open Twitch roster did not receive committed registrations.");
+            Check(roster.OpenCareer(0), "A broadcaster roster row did not open a career.");
             var firstSocket = profile.Socket;
             Check(panel.TrySuspend(), "A connected session could not be suspended.");
+            roster.Tick();
+            Check(!panel.CanBrowseRoster && !roster.ScopeAvailable && roster.View.Page == null &&
+                roster.Career.Phase == PersonnelCareerPhase.Closed && panel.CreateRosterBrowser(Roles) == null,
+                "Suspension left a stale broadcaster roster or dossier accessible.");
             Until(panel, () => panel.View.CanConnect, "Suspension did not drain the test session.");
             Check(firstSocket.Disposed && profile.Vault.Load() != null && profile.Http.Revokes == 0 &&
                 panel.View.IsPaired && panel.View.PairedAccount == "@fixture_streamer",
                 "Suspend failed to close chat and keep the grant without revoking it.");
             Check(panel.TryConnect(), "The suspended session could not reconnect.");
             Until(panel, () => profile.Service?.Phase == TwitchConnectionPhase.Connected &&
-                panel.View.CanDisconnect && panel.View.RegisteredPersonnel == 1, "Reconnect did not reopen the committed roster.");
-            Check(browserOpens == 1, "Reconnect replaced saved authorization with another browser prompt.");
+                panel.View.CanDisconnect && panel.View.RegisteredPersonnel == 2, "Reconnect did not reopen the committed roster.");
+            Check(browserOpens == 1 && !roster.ScopeAvailable, "Reconnect opened a browser or resurrected a stale roster.");
+            using var resumedRoster = panel.CreateRosterBrowser(Roles);
+            Check(resumedRoster != null, "The resumed connection did not expose a new scoped browser.");
+            resumedRoster.Open();
+            Until(panel, () => { resumedRoster.Tick(); return resumedRoster.View.Phase == RosterBrowserPhase.Ready; },
+                "Resumed registry did not open.");
+            Check(resumedRoster.View.Page.TotalRegistered == 2, "Resumed registry lost records.");
 
             var secondSocket = profile.Socket;
             Check(panel.TryDisconnect(), "An authorized connection could not request revocation.");
+            resumedRoster.Tick();
+            Check(!panel.CanBrowseRoster && resumedRoster.View.Page == null && !resumedRoster.ScopeAvailable,
+                "Unpair exposed stale roster data.");
             profile.Http.Revoking.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
             Check(!panel.TryConnect() && !panel.TryDisconnect() && profile.Http.Revokes == 1,
                 "Reconnection or a duplicate revoke overlapped the pending revoke.");

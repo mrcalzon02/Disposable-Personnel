@@ -63,3 +63,7 @@ Open **Personnel registry**, then **Career** on a roster row to see verified out
 Open **Ambience** to load and preview local dialogue using a synthetic speaker. The preview runs on a worker and preserves the last valid catalogue on a bad edit. Rendering dialogue on actual visible actors remains part of the native speech checkpoint.
 
 The walkable Personnel Deck, stock-backed supply calls and recall, and additional audience events have separate acceptance gates. The logistics gate applies before enabling any supply intervention. Streamlabs loyalty and the hosted Twitch viewer panel remain optional extensions.
+
+## Paired broadcaster HR browser
+
+The Twitch Connections panel now opens the committed broadcaster-scoped SQLite roster with **Browse Twitch personnel** after the registry and chat connection are ready. It reuses the existing bounded search, paging, eligibility filters, and career view, with the verified account in the heading. Offline import remains independent. Suspend, unpair, and loss of the active registry invalidate the browser and discard pending dossier presentation; resuming creates a new scoped browser. The portable panel fixture exercises recruitment, live roster updates, career selection, suspend, resume, and unpair against a temporary database. Installed-game interaction and authorized Twitch acceptance are still required. This increment does not bind native mission names or results.

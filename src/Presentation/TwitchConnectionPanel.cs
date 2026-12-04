@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DisposablePersonnel.Core;
 using DisposablePersonnel.Providers;
+using DisposablePersonnel.Persistence;
 
 namespace DisposablePersonnel.Presentation
 {
@@ -117,6 +118,30 @@ namespace DisposablePersonnel.Presentation
                     view = new TwitchConnectionView(status, account, saved, registered, canConnect, canSuspend, canDisconnect, canChange, recruiting);
                 return view;
             }
+        }
+
+        // Use the actual SQLite worker's scope, not an inferred account name or the offline registry.
+        private PersonnelDatabaseFiles ActiveRosterFiles
+        {
+            get
+            {
+                var state = View;
+                if (!state.IsPaired || !state.CanChangeRecruitment) return null;
+                var files = service.RosterFiles;
+                var snapshot = service.Roster;
+                return files != null && snapshot != null && files.ChannelId == snapshot.ChannelId &&
+                    files.ProfileId == snapshot.ProfileId ? files : null;
+            }
+        }
+
+        public bool CanBrowseRoster => ActiveRosterFiles != null;
+
+        public RosterBrowser CreateRosterBrowser(ServiceRoleCatalog roles)
+        {
+            var files = ActiveRosterFiles;
+            if (files == null) return null;
+            bool ScopeAvailable() => ReferenceEquals(files, ActiveRosterFiles);
+            return new RosterBrowser(files, roles, () => ScopeAvailable() ? service.Roster : null, ScopeAvailable);
         }
 
         private static bool Active(Task task) => task != null && !task.IsCompleted;

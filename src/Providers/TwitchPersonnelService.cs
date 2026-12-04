@@ -53,6 +53,7 @@ namespace DisposablePersonnel.Providers
         // Fixed UI-safe messages only; never expose provider responses.
         public string PairingFailure => Volatile.Read(ref pairingFailure);
         public PersonnelReadIndex Roster => Volatile.Read(ref registry)?.ReadIndex;
+        public PersonnelDatabaseFiles RosterFiles => Volatile.Read(ref registry)?.DatabaseFiles;
 
         public static TwitchPersonnelService ForProfile(TwitchApi api, string profileId,
             ServiceRoleCatalog roles, Func<TwitchChatMetadata, ChatPermissions> policy, Func<string, bool> moderate,

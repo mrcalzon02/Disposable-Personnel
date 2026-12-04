@@ -119,7 +119,7 @@ namespace DisposablePersonnel.Mod
 
                 options = host.gameObject.AddComponent<OfflinePersonnelOptions>();
                 options.Initialize(offlineImport, new RosterBrowser(databaseFiles, roleCatalog, () => offlineImport.ReadIndex),
-                    isVisible, twitch, ambiencePreview);
+                    isVisible, twitch, ambiencePreview, roleCatalog);
                 Debug.Log("[Disposable Personnel] Offline personnel panel attached.");
             }
             catch (Exception)

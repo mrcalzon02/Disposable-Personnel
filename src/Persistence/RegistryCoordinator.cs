@@ -93,6 +93,7 @@ namespace DisposablePersonnel.Persistence
             new TaskCompletionSource<RegistryWorkerPhase>(TaskCreationOptions.RunContinuationsAsynchronously);
         public string ChannelId { get; }
         public string ProfileId { get; }
+        public PersonnelDatabaseFiles DatabaseFiles { get; }
         public RegistryWorkerStatus Status => Volatile.Read(ref status);
         public PersonnelReadIndex ReadIndex => Volatile.Read(ref readIndex);
         // Running means the initial committed index is available to readers.
@@ -100,13 +101,14 @@ namespace DisposablePersonnel.Persistence
         public Task<RegistryWorkerPhase> Completion { get; }
 
         private RegistryCoordinator(Func<PersonnelJournal> openJournal,string channel,string profile,ServiceRoleCatalog catalog,
-            int capacity,int batchSize,int commandCapacity,int seed)
+            int capacity,int batchSize,int commandCapacity,int seed,PersonnelDatabaseFiles databaseFiles=null)
         {
             if(openJournal==null||string.IsNullOrWhiteSpace(channel)||
                 string.IsNullOrWhiteSpace(profile)||channel.Length>128||profile.Length>128)
                 throw new ArgumentException("Registry scope required.");
             if(commandCapacity<1||commandCapacity>MaximumCommands)throw new ArgumentOutOfRangeException(nameof(commandCapacity));
             ChannelId=channel;ProfileId=profile;this.catalog=catalog??throw new ArgumentNullException(nameof(catalog));
+            DatabaseFiles=databaseFiles;
             this.commandCapacity=commandCapacity;
             registration=new AudienceRegistrationQueue(channel,capacity,batchSize);
             status=Snapshot(RegistryWorkerPhase.Opening,null);
@@ -128,7 +130,7 @@ namespace DisposablePersonnel.Persistence
         {
             if(files==null)throw new ArgumentNullException(nameof(files));
             return new RegistryCoordinator(()=>files.OpenPersonnel(legacyJournalPath),files.ChannelId,files.ProfileId,
-                catalog,capacity,batchSize,commandCapacity,deterministicSeed??Guid.NewGuid().GetHashCode());
+                catalog,capacity,batchSize,commandCapacity,deterministicSeed??Guid.NewGuid().GetHashCode(),files);
         }
 
         public RegistrationAdmission TryRegister(PersonnelEntry candidate)

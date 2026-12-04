@@ -40,6 +40,8 @@ namespace DisposablePersonnel.Presentation
         private readonly PersonnelDatabaseFiles files;
         private readonly ServiceRoleCatalog roles;
         private readonly Func<PersonnelReadIndex> importIndex;
+        private readonly Func<bool> scopeAvailable;
+        public bool ScopeAvailable => !disposed && (scopeAvailable?.Invoke() ?? true);
         private readonly MissionResultService results;
         private PersonnelReadIndex index, observedImport;
         private HrQueryWorker query;
@@ -57,18 +59,20 @@ namespace DisposablePersonnel.Presentation
         public string Search => criteria.Search;
         public HrEligibilityFilter Eligibility => criteria.Eligibility;
 
-        public RosterBrowser(PersonnelDatabaseFiles files, ServiceRoleCatalog roles, Func<PersonnelReadIndex> importIndex = null)
+        public RosterBrowser(PersonnelDatabaseFiles files, ServiceRoleCatalog roles, Func<PersonnelReadIndex> importIndex = null,
+            Func<bool> scopeAvailable = null)
         {
             this.files=files ?? throw new ArgumentNullException(nameof(files));
             this.roles=roles ?? throw new ArgumentNullException(nameof(roles));
             this.importIndex=importIndex;
+            this.scopeAvailable=scopeAvailable;
             results = new MissionResultService(files);
         }
 
         public void Open()
         {
             if (disposed) throw new ObjectDisposedException(nameof(RosterBrowser));
-            if (open) return;
+            if (open || !ScopeAvailable) return;
             open=true; generation++;
             query=new HrQueryWorker(files.ChannelId,files.ProfileId);
             index=null; observedImport=importIndex?.Invoke(); offset=0;
@@ -78,7 +82,7 @@ namespace DisposablePersonnel.Presentation
 
         public void Refresh()
         {
-            if (!open) return;
+            if (!open || !ScopeAvailable) return;
             if (loading!=null) { refreshRequested=true; return; }
             // An explicit refresh must read current committed storage, even
             // when a completed import still exposes an older cached snapshot.
@@ -97,7 +101,7 @@ namespace DisposablePersonnel.Presentation
 
         public void SetFilter(string search,HrEligibilityFilter eligibility)
         {
-            if (!open) return;
+            if (!open || !ScopeAvailable) return;
             search=(search??"").Trim();
             if (search.Length>OfflineNames.MaximumAliasLength) search=search.Substring(0,OfflineNames.MaximumAliasLength);
             if (criteria.Search==search && criteria.Eligibility==eligibility) return;
@@ -108,13 +112,13 @@ namespace DisposablePersonnel.Presentation
 
         public void Next()
         {
-            if (!View.CanNext) return;
+            if (!ScopeAvailable || !View.CanNext) return;
             offset=View.Page.NextOffset.Value; Submit();
         }
 
         public void Previous()
         {
-            if (!View.CanPrevious) return;
+            if (!ScopeAvailable || !View.CanPrevious) return;
             offset=View.Page.PreviousOffset.Value; Submit();
         }
 
@@ -127,7 +131,7 @@ namespace DisposablePersonnel.Presentation
         public bool OpenCareer(int rowIndex)
         {
             var page = View.Page;
-            if (!open || View.Phase != RosterBrowserPhase.Ready || page == null ||
+            if (!ScopeAvailable || !open || View.Phase != RosterBrowserPhase.Ready || page == null ||
                 rowIndex < 0 || rowIndex >= page.Rows.Count) return false;
 
             CloseCareer();
@@ -176,6 +180,8 @@ namespace DisposablePersonnel.Presentation
 
         public void Tick()
         {
+            // Invalidate rows and cancel dossiers before consuming late worker results.
+            if (open && !ScopeAvailable) Close();
             TickCareer();
             // Observe completion even after closing, so a reopened browser never
             // launches competing readers or leaves an exception unobserved.

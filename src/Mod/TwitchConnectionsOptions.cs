@@ -12,12 +12,12 @@ namespace DisposablePersonnel.Mod
         private TwitchConnectionView twitchDrawn;
         private RectTransform connectionsPanel;
         private Text twitchAccount, twitchStatus, twitchPersonnel, recruitmentLabel, connectLabel, suspendLabel;
-        private Button connectTwitch, suspendTwitch, disconnectTwitch, recruitment;
+        private Button connectTwitch, suspendTwitch, disconnectTwitch, recruitment, browseTwitch;
 
         private void BuildConnections(TwitchConnectionPanel controller)
         {
             twitch = controller ?? throw new ArgumentNullException(nameof(controller));
-            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 286);
+            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 324);
             connectionsPanel.gameObject.AddComponent<Image>().color = BackgroundColor;
             AddLabel(Row(connectionsPanel, "Connections title", 12, -10, 296, 26),
                 "Twitch Connections", 18, TextAnchor.MiddleLeft);
@@ -44,6 +44,8 @@ namespace DisposablePersonnel.Mod
                 14, TextAnchor.MiddleLeft);
             recruitment = AddButton(Row(connectionsPanel, "Recruitment", 12, -241, 410, 32),
                 "Notice shared · Enable recruitment", ToggleRecruitment, out recruitmentLabel);
+            browseTwitch = AddButton(Row(connectionsPanel, "Twitch personnel", 12, -282, 410, 30),
+                "Browse Twitch personnel", OpenTwitchRoster, out _);
             connectionsPanel.gameObject.SetActive(false);
         }
 
@@ -67,6 +69,7 @@ namespace DisposablePersonnel.Mod
         private void RefreshConnections()
         {
             var view = twitch.View;
+            browseTwitch.interactable = twitch.CanBrowseRoster;
             if (ReferenceEquals(view, twitchDrawn)) return;
             twitchDrawn = view;
             twitchAccount.text = view.IsPaired ? "Paired: " + view.PairedAccount +

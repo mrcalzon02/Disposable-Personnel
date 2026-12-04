@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using DisposablePersonnel.Presentation;
+using DisposablePersonnel.Core;
 using DisposablePersonnel.Persistence;
 using UnityEngine;
 using UnityEngine.Events;
@@ -18,8 +19,10 @@ namespace DisposablePersonnel.Mod
         private Func<bool> isVisible;
         private OfflineImportPanel import;
         private RectTransform root, panel, fill, hrPanel;
-        private RosterBrowser browser;
-        private Text hrStatus, hrFilterLabel;
+        private RosterBrowser browser, offlineBrowser;
+        private ServiceRoleCatalog roles;
+        private bool twitchRoster;
+        private Text hrTitle, hrStatus, hrFilterLabel;
         private Text[] hrRows;
         private Button[] hrCareerButtons;
         private Button hrPrevious, hrNext;
@@ -32,11 +35,12 @@ namespace DisposablePersonnel.Mod
         private Font font;
 
         internal void Initialize(OfflineImportPanel owner, RosterBrowser rosterBrowser, Func<bool> isVisible,
-            TwitchConnectionPanel twitch, AmbiencePreviewPanel ambience)
+            TwitchConnectionPanel twitch, AmbiencePreviewPanel ambience, ServiceRoleCatalog roles)
         {
             this.isVisible = isVisible ?? throw new ArgumentNullException(nameof(isVisible));
             import = owner;
-            browser = rosterBrowser ?? throw new ArgumentNullException(nameof(rosterBrowser));
+            browser = offlineBrowser = rosterBrowser ?? throw new ArgumentNullException(nameof(rosterBrowser));
+            this.roles = roles ?? throw new ArgumentNullException(nameof(roles));
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (font == null) throw new InvalidOperationException();
 
@@ -87,7 +91,8 @@ namespace DisposablePersonnel.Mod
         {
             hrPanel = Corner(root, "Human Resources", -20, -62, 530, 404);
             hrPanel.gameObject.AddComponent<Image>().color = BackgroundColor;
-            AddLabel(Row(hrPanel,"HR title",12,-10,380,24),"Human Resources — offline roster",18,TextAnchor.MiddleLeft);
+            hrTitle = AddLabel(Row(hrPanel,"HR title",12,-10,380,24),"Human Resources — offline roster",18,TextAnchor.MiddleLeft);
+            hrTitle.supportRichText = false;
             AddButton(Row(hrPanel,"Back",408,-10,110,28),"Back",CloseRoster,out _);
             var search = Row(hrPanel,"Search",12,-45,330,30);
             var graphic=search.gameObject.AddComponent<Image>(); graphic.color=TrackColor;
@@ -124,18 +129,55 @@ namespace DisposablePersonnel.Mod
 
         private void OpenRoster()
         {
-            panel.gameObject.SetActive(false);hrPanel.gameObject.SetActive(true);
-            browser.Open();hrDrawn=null;RefreshRoster();
+            OpenSelectedRoster(offlineBrowser, false);
+        }
+
+        private void OpenTwitchRoster()
+        {
+            var selected = twitch.CreateRosterBrowser(roles);
+            if (selected == null) return;
+            OpenSelectedRoster(selected, true);
+        }
+
+        private void OpenSelectedRoster(RosterBrowser selected, bool fromTwitch)
+        {
+            browser = selected;
+            twitchRoster = fromTwitch;
+            hrTitle.text = fromTwitch ? "Human Resources — " + twitch.View.PairedAccount : "Human Resources — offline roster";
+            panel.gameObject.SetActive(false);
+            connectionsPanel.gameObject.SetActive(false);
+            hrPanel.gameObject.SetActive(true);
+            browser.Open();
+            // The search control is shared; never carry a different registry's results into this view.
+            browser.SetFilter(hrSearch.text, hrFilter);
+            hrDrawn=null;RefreshRoster();
         }
 
         private void CloseRoster()
         {
-            HidePersonnelRegistry();panel.gameObject.SetActive(true);Refresh();
+            bool returnToTwitch = twitchRoster;
+            HidePersonnelRegistry();
+            if (returnToTwitch) { connectionsPanel.gameObject.SetActive(true); RefreshConnections(); }
+            else { panel.gameObject.SetActive(true); Refresh(); }
         }
 
         private void HidePersonnelRegistry()
         {
             browser?.Close();
+            if (twitchRoster)
+            {
+                browser?.Dispose();
+                browser = offlineBrowser;
+                twitchRoster = false;
+            }
+            if (hrRows != null) foreach (var row in hrRows) row.text = "";
+            if (hrCareerButtons != null) foreach (var button in hrCareerButtons) button.gameObject.SetActive(false);
+            if (careerName != null) careerName.text = "";
+            if (careerOutcomes != null) careerOutcomes.text = "";
+            if (careerStats != null) careerStats.text = "";
+            if (careerStatus != null) careerStatus.text = "";
+            hrDrawn = null;
+            drawnCareer = null;
             if (hrPanel != null) hrPanel.gameObject.SetActive(false);
             if (careerPanel != null) careerPanel.gameObject.SetActive(false);
         }
@@ -195,6 +237,7 @@ namespace DisposablePersonnel.Mod
         {
             if (root == null) return;
             browser.Tick();
+            if (twitchRoster && !browser.ScopeAvailable) CloseRoster();
             bool visible = isVisible();
             if (visible != root.gameObject.activeSelf) root.gameObject.SetActive(visible);
             if (!visible)
@@ -223,7 +266,8 @@ namespace DisposablePersonnel.Mod
 
         private void OnDestroy()
         {
-            browser?.Dispose();
+            if (twitchRoster) browser?.Dispose();
+            offlineBrowser?.Dispose();
             if (root != null) Destroy(root.gameObject);
         }
 
