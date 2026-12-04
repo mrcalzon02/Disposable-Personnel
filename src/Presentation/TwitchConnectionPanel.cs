@@ -9,6 +9,9 @@ namespace DisposablePersonnel.Presentation
     public sealed class TwitchConnectionView
     {
         public string Status { get; }
+        public string PairedAccount { get; }
+        public bool SavedForRestart { get; }
+        public bool IsPaired => PairedAccount != null;
         public int? RegisteredPersonnel { get; }
         public bool CanConnect { get; }
         public bool CanSuspend { get; }
@@ -16,10 +19,12 @@ namespace DisposablePersonnel.Presentation
         public bool CanChangeRecruitment { get; }
         public bool RecruitmentEnabled { get; }
 
-        internal TwitchConnectionView(string status, int? registered, bool connect, bool suspend,
+        internal TwitchConnectionView(string status, string account, bool saved, int? registered, bool connect, bool suspend,
             bool disconnect, bool changeRecruitment, bool recruiting)
         {
             Status = status;
+            PairedAccount = account;
+            SavedForRestart = saved;
             RegisteredPersonnel = registered;
             CanConnect = connect;
             CanSuspend = suspend;
@@ -28,8 +33,8 @@ namespace DisposablePersonnel.Presentation
             RecruitmentEnabled = recruiting;
         }
 
-        internal bool Matches(string status, int? registered, bool connect, bool suspend, bool disconnect,
-            bool changeRecruitment, bool recruiting) => Status == status && RegisteredPersonnel == registered &&
+        internal bool Matches(string status, string account, bool saved, int? registered, bool connect, bool suspend, bool disconnect,
+            bool changeRecruitment, bool recruiting) => Status == status && PairedAccount == account && SavedForRestart == saved && RegisteredPersonnel == registered &&
             CanConnect == connect && CanSuspend == suspend && CanDisconnect == disconnect &&
             CanChangeRecruitment == changeRecruitment && RecruitmentEnabled == recruiting;
     }
@@ -106,8 +111,10 @@ namespace DisposablePersonnel.Presentation
                 bool recruiting = canChange && Volatile.Read(ref recruitment) != 0;
                 int? registered = available ? service.Roster?.Count : null;
                 string status = Describe(phase, disconnectingNow, suspending);
-                if (view == null || !view.Matches(status, registered, canConnect, canSuspend, canDisconnect, canChange, recruiting))
-                    view = new TwitchConnectionView(status, registered, canConnect, canSuspend, canDisconnect, canChange, recruiting);
+                string account = available && !disconnectingNow && phase != TwitchConnectionPhase.AuthorizationRequired ? service.PairedAccount : null;
+                bool saved = account != null && service.SavedForRestart;
+                if (view == null || !view.Matches(status, account, saved, registered, canConnect, canSuspend, canDisconnect, canChange, recruiting))
+                    view = new TwitchConnectionView(status, account, saved, registered, canConnect, canSuspend, canDisconnect, canChange, recruiting);
                 return view;
             }
         }
@@ -129,14 +136,20 @@ namespace DisposablePersonnel.Presentation
                 return "Twitch is disconnected.";
             }
             if (suspending) return "Suspending Twitch…";
+            if (phase == TwitchConnectionPhase.AuthorizationRequired || phase == TwitchConnectionPhase.Failed)
+            {
+                var failure = service.PairingFailure;
+                if (failure != null) return failure;
+            }
             switch (phase)
             {
-                case TwitchConnectionPhase.Connecting: return browserOpened ? "Approve Twitch in your browser." : "Connecting to Twitch…";
+                case TwitchConnectionPhase.Connecting: return service.PairedAccount != null ? "Opening Twitch chat…" :
+                    browserOpened ? "Approve Twitch in your browser." : "Connecting to Twitch…";
                 case TwitchConnectionPhase.Connected: return service.SavedForRestart ? "Twitch connected." : "Twitch connected for this session.";
                 case TwitchConnectionPhase.Reconnecting: return "Reconnecting to Twitch…";
                 case TwitchConnectionPhase.AuthorizationRequired: return "Twitch authorization required.";
                 case TwitchConnectionPhase.Failed: return "Twitch connection failed.";
-                default: return "Twitch is offline.";
+                default: return service.PairedAccount != null ? "Chat is suspended. Resume when ready." : "Twitch is offline.";
             }
         }
 

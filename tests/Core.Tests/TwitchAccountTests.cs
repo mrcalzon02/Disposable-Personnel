@@ -11,7 +11,7 @@ using DisposablePersonnel.Providers;
 internal static class TwitchAccountTests
 {
     private const string CorrectIdentity =
-        "{\"client_id\":\"mod-app\",\"user_id\":\"82736\",\"scopes\":[\"user:read:chat\"],\"expires_in\":14400}";
+        "{\"client_id\":\"mod-app\",\"user_id\":\"82736\",\"login\":\"fixture_streamer\",\"scopes\":[\"user:read:chat\"],\"expires_in\":14400}";
 
     private sealed class AccountHandler : HttpMessageHandler
     {
@@ -68,13 +68,13 @@ internal static class TwitchAccountTests
             try { await api.CompleteAuthorizationAsync(grant, new CancellationToken(true)); }
             catch (OperationCanceledException) { }
             var session = await api.CompleteAuthorizationAsync(grant, CancellationToken.None);
-            if (session.UserId != "82736" || handler.Exchanges != 1)
+            if (session.UserId != "82736" || session.Login != "fixture_streamer" || handler.Exchanges != 1)
                 throw new Exception("First connection must use the account verified by Twitch");
 
             try { await api.RefreshAsync(session, new CancellationToken(true)); }
             catch (OperationCanceledException) { }
             var rotated = await api.RefreshAsync(session, CancellationToken.None);
-            if (rotated.UserId != session.UserId || handler.Exchanges != 2)
+            if (rotated.UserId != session.UserId || rotated.Login != session.Login || handler.Exchanges != 2)
                 throw new Exception("Cancelling before refresh must preserve the single-use token");
             handler.Validation = CorrectIdentity.Replace("82736", "99999");
             await ExpectMismatch(() => api.RefreshAsync(rotated, CancellationToken.None));

@@ -37,10 +37,21 @@ namespace DisposablePersonnel.Providers
         private RegistryCoordinator registry;
         private int persisted;
         private int phase;
+        private string pairingFailure;
 
         public TwitchConnectionPhase Phase => Volatile.Read(ref connection)?.Phase ??
             (TwitchConnectionPhase)Volatile.Read(ref phase);
         public bool SavedForRestart => Volatile.Read(ref persisted) != 0;
+        public string PairedAccount
+        {
+            get
+            {
+                var session = Volatile.Read(ref current);
+                return session == null ? null : (session.Login == null ? "ID " + session.UserId : "@" + session.Login);
+            }
+        }
+        // Fixed UI-safe messages only; never expose provider responses.
+        public string PairingFailure => Volatile.Read(ref pairingFailure);
         public PersonnelReadIndex Roster => Volatile.Read(ref registry)?.ReadIndex;
 
         public static TwitchPersonnelService ForProfile(TwitchApi api, string profileId,
@@ -101,6 +112,7 @@ namespace DisposablePersonnel.Providers
                 stop?.Dispose();
                 stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 var token = stop.Token;
+                Volatile.Write(ref pairingFailure, null);
                 Volatile.Write(ref phase, (int)TwitchConnectionPhase.Connecting);
                 running = Task.Run(() => Run(openPrivateBrowser, token));
                 return running;
@@ -112,7 +124,7 @@ namespace DisposablePersonnel.Providers
 
         private void Remember(TwitchAccessSession session)
         {
-            current = session;
+            Volatile.Write(ref current, session);
             knownAccountId = session.UserId;
             Volatile.Write(ref persisted, 0);
             if (vault == null) return;
@@ -147,7 +159,8 @@ namespace DisposablePersonnel.Providers
         private async Task<TwitchAccessSession> Acquire(Func<Uri, CancellationToken, Task> openBrowser,
             CancellationToken cancellation)
         {
-            if (current != null) return current;
+            var existing = Volatile.Read(ref current);
+            if (existing != null) return existing;
             TwitchSavedAuthorization saved = null;
             try { saved = vault?.Load(); }
             catch (Exception error) when (VaultUnavailable(error)) { }
@@ -213,7 +226,7 @@ namespace DisposablePersonnel.Providers
                         outcome = chat.Phase;
                         if (outcome == TwitchConnectionPhase.AuthorizationRequired)
                         {
-                            current = null;
+                            Volatile.Write(ref current, null);
                             ClearVault();
                         }
                     }
@@ -221,10 +234,30 @@ namespace DisposablePersonnel.Providers
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             { outcome = TwitchConnectionPhase.Stopped; }
-            catch (TwitchApiException error) when (error.Status == 401 || error.Status == 403 ||
-                error.Code == "token-scope-mismatch" || error.Code == "reauthorization-required" ||
-                error.Code == "authorization-denied-or-expired" || error.Code == "device-grant-expired")
-            { outcome = TwitchConnectionPhase.AuthorizationRequired; }
+            catch (TwitchApiException error)
+            {
+                string failure = null;
+                switch (error.Code)
+                {
+                    case "authorization-denied-or-expired":
+                    case "device-grant-expired": failure = "Pairing expired or declined. Sign in again."; break;
+                    case "token-scope-mismatch": failure = "Account or permission mismatch. Unpair to switch accounts."; break;
+                    case "device-authorization-failed":
+                    case "invalid-device-grant": failure = "Twitch rejected pairing. Check public app registration."; break;
+                    case "network-error":
+                    case "http-timeout": failure = "Twitch could not be reached. Retry when online."; break;
+                    case "reauthorization-required": failure = "Authorization expired. Sign in again."; break;
+                }
+                if (error.Status == 401 || error.Status == 403 ||
+                    error.Code == "token-scope-mismatch" || error.Code == "reauthorization-required" ||
+                    error.Code == "authorization-denied-or-expired" || error.Code == "device-grant-expired")
+                {
+                    outcome = TwitchConnectionPhase.AuthorizationRequired;
+                    Volatile.Write(ref current, null);
+                    ClearVault();
+                }
+                Volatile.Write(ref pairingFailure, failure);
+            }
             catch (Exception) { outcome = TwitchConnectionPhase.Failed; }
             finally
             {
@@ -262,8 +295,9 @@ namespace DisposablePersonnel.Providers
 
         private async Task<TwitchDisconnectResult> ForgetAndRevoke(CancellationToken cancellation)
         {
-            var session = current;
-            current = null;
+            var session = Volatile.Read(ref current);
+            Volatile.Write(ref current, null);
+            Volatile.Write(ref pairingFailure, null);
             knownAccountId = null;
             TwitchSavedAuthorization saved = null;
             var revocation = TwitchRevocation.NoAuthorization;

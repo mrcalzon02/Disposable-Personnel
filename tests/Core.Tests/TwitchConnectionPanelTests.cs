@@ -36,7 +36,7 @@ internal static class TwitchConnectionPanelTests
         var panel = new TwitchConnectionPanel(null, _ => browserOpens++);
         panel.Tick();
         Check(!panel.View.CanConnect && !panel.View.CanSuspend && !panel.View.CanDisconnect &&
-            !panel.View.CanChangeRecruitment && panel.View.RegisteredPersonnel == null,
+            !panel.View.CanChangeRecruitment && panel.View.RegisteredPersonnel == null && !panel.View.IsPaired && !panel.View.SavedForRestart,
             "An unconfigured build exposed Twitch actions or a fabricated roster count.");
         Check(!panel.TryConnect() && !panel.TrySuspend() && !panel.TryDisconnect(),
             "An unconfigured build accepted a Twitch action.");
@@ -73,14 +73,15 @@ internal static class TwitchConnectionPanelTests
                 "The worker opened a browser or exchanged a grant without a UI tick.");
             Check(panel.TrySuspend(), "An in-progress sign-in could not be suspended.");
             Until(panel, () => panel.View.CanConnect, "Canceled sign-in did not return to a connectable state.");
-            Check(Volatile.Read(ref browserOpens) == 0 && profile.Http.TokenRequests == 0,
-                "A canceled sign-in opened a stale browser or exchanged its grant.");
+            Check(Volatile.Read(ref browserOpens) == 0 && profile.Http.TokenRequests == 0 && !panel.View.IsPaired,
+                "A canceled sign-in opened a stale browser, exchanged its grant, or claimed pairing.");
 
             Check(panel.TryConnect(), "A fresh connect request was rejected after canceling sign-in.");
             Until(panel, () => profile.Service?.Phase == TwitchConnectionPhase.Connected &&
                 panel.View.CanSuspend && panel.View.RegisteredPersonnel == 0, "The test session did not connect.");
             Check(browserOpens == 1 && browserThread == uiThread && opened == Verification &&
-                profile.Http.TokenRequests == 1 && profile.Vault.Load() != null,
+                profile.Http.TokenRequests == 1 && profile.Vault.Load() != null &&
+                panel.View.IsPaired && panel.View.PairedAccount == "@fixture_streamer" && panel.View.SavedForRestart,
                 "The verified grant did not open once through the UI thread and save its authorization.");
 
             profile.Chat("disabled-viewer", "blocked-chat");
@@ -98,7 +99,8 @@ internal static class TwitchConnectionPanelTests
             var firstSocket = profile.Socket;
             Check(panel.TrySuspend(), "A connected session could not be suspended.");
             Until(panel, () => panel.View.CanConnect, "Suspension did not drain the test session.");
-            Check(firstSocket.Disposed && profile.Vault.Load() != null && profile.Http.Revokes == 0,
+            Check(firstSocket.Disposed && profile.Vault.Load() != null && profile.Http.Revokes == 0 &&
+                panel.View.IsPaired && panel.View.PairedAccount == "@fixture_streamer",
                 "Suspend failed to close chat and keep the grant without revoking it.");
             Check(panel.TryConnect(), "The suspended session could not reconnect.");
             Until(panel, () => profile.Service?.Phase == TwitchConnectionPhase.Connected &&
@@ -116,7 +118,8 @@ internal static class TwitchConnectionPanelTests
             stop.WaitAsync(Deadline).GetAwaiter().GetResult();
             panel.Tick();
             Check(!panel.TryConnect() && secondSocket.Disposed && profile.Vault.Load() == null &&
-                profile.Http.Revokes == 1 && browserOpens == 1, "Shutdown did not settle the disconnect exactly once.");
+                profile.Http.Revokes == 1 && browserOpens == 1 && !panel.View.IsPaired,
+                "Shutdown did not settle the disconnect exactly once.");
         }
         finally
         {
@@ -132,7 +135,9 @@ internal static class TwitchConnectionPanelTests
             panel.Tick();
             var status = panel.View.Status;
             Check(status?.Contains(PrivateCode, StringComparison.Ordinal) != true &&
-                status?.Contains(AccessToken, StringComparison.Ordinal) != true,
+                status?.Contains(AccessToken, StringComparison.Ordinal) != true &&
+                panel.View.PairedAccount?.Contains(PrivateCode, StringComparison.Ordinal) != true &&
+                panel.View.PairedAccount?.Contains(AccessToken, StringComparison.Ordinal) != true,
                 "The connection status exposed private authorization data.");
             return condition();
         }, Deadline), failure);
@@ -174,7 +179,7 @@ internal static class TwitchConnectionPanelTests
                     body = new { access_token = AccessToken, refresh_token = "fixture-refresh", expires_in = 14400 };
                     break;
                 case "/oauth2/validate":
-                    body = new { client_id = Client, user_id = Channel, scopes = new[] { TwitchApi.ReadChatScope }, expires_in = 14400 };
+                    body = new { client_id = Client, user_id = Channel, login = "fixture_streamer", scopes = new[] { TwitchApi.ReadChatScope }, expires_in = 14400 };
                     break;
                 case "/helix/eventsub/subscriptions":
                     status = HttpStatusCode.Accepted;

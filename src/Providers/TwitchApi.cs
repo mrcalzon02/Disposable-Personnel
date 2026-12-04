@@ -39,7 +39,7 @@ namespace DisposablePersonnel.Providers
         }
     }
 
-    // Session-only credentials until the OS credential vault is integrated.
+    // Credentials are opaque; only the verified account identity is public.
     // Neither token is publicly exposed or included in ToString().
     public sealed class TwitchAccessSession
     {
@@ -48,11 +48,19 @@ namespace DisposablePersonnel.Providers
         internal string RefreshToken { get; }
         internal int RefreshConsumed;
         public string UserId { get; }
+        public string Login { get; }
         public DateTimeOffset ExpiresAt { get; }
-        internal TwitchAccessSession(string client,string user,string access,string refresh,int expiry)
+        internal TwitchAccessSession(string client,string user,string access,string refresh,int expiry,string login=null)
         {
             ClientId=client;UserId=user;AccessToken=access;RefreshToken=refresh;
+            Login=IsLogin(login)?login:null;
             ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(expiry);
+        }
+        private static bool IsLogin(string value)
+        {
+            if(string.IsNullOrEmpty(value)||value.Length>25)return false;
+            foreach(char c in value)if(!(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_'))return false;
+            return true;
         }
     }
 
@@ -107,6 +115,7 @@ namespace DisposablePersonnel.Providers
         {
             [DataMember(Name="client_id")]public string Client{get;set;}
             [DataMember(Name="user_id")]public string User{get;set;}
+            [DataMember(Name="login")]public string Login{get;set;}
             [DataMember(Name="scopes")]public string[] Scopes{get;set;}
             [DataMember(Name="expires_in")]public int Expires{get;set;}
         }
@@ -284,7 +293,7 @@ namespace DisposablePersonnel.Providers
                 throw new TwitchApiException("invalid-token-response");
             var validation=await ValidateToken(token.Access,expectedUser,cancellation).ConfigureAwait(false);
             return new TwitchAccessSession(ClientId,validation.User,token.Access,token.Refresh,
-                Math.Min(token.Expires,validation.Expires));
+                Math.Min(token.Expires,validation.Expires),validation.Login);
         }
 
         private void CheckSession(TwitchAccessSession session)

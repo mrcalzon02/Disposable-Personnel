@@ -11,35 +11,38 @@ namespace DisposablePersonnel.Mod
         private TwitchConnectionPanel twitch;
         private TwitchConnectionView twitchDrawn;
         private RectTransform connectionsPanel;
-        private Text twitchStatus, twitchPersonnel, recruitmentLabel;
+        private Text twitchAccount, twitchStatus, twitchPersonnel, recruitmentLabel, connectLabel, suspendLabel;
         private Button connectTwitch, suspendTwitch, disconnectTwitch, recruitment;
 
         private void BuildConnections(TwitchConnectionPanel controller)
         {
             twitch = controller ?? throw new ArgumentNullException(nameof(controller));
-            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 248);
+            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 286);
             connectionsPanel.gameObject.AddComponent<Image>().color = BackgroundColor;
             AddLabel(Row(connectionsPanel, "Connections title", 12, -10, 296, 26),
                 "Twitch Connections", 18, TextAnchor.MiddleLeft);
             AddButton(Row(connectionsPanel, "Back", 316, -10, 106, 28), "Back", CloseConnections, out _);
 
-            twitchStatus = AddLabel(Row(connectionsPanel, "Twitch status", 12, -47, 410, 34),
+            twitchAccount = AddLabel(Row(connectionsPanel, "Paired account", 12, -45, 410, 30),
+                "", 14, TextAnchor.MiddleLeft);
+            twitchAccount.supportRichText = false;
+            twitchStatus = AddLabel(Row(connectionsPanel, "Twitch status", 12, -78, 410, 42),
                 "", 15, TextAnchor.MiddleLeft);
             twitchStatus.supportRichText = false;
-            twitchPersonnel = AddLabel(Row(connectionsPanel, "Registered Twitch personnel", 12, -83, 410, 21),
+            twitchPersonnel = AddLabel(Row(connectionsPanel, "Registered Twitch personnel", 12, -120, 410, 21),
                 "", 14, TextAnchor.MiddleLeft);
 
-            connectTwitch = AddButton(Row(connectionsPanel, "Connect", 12, -112, 130, 30),
-                "Connect", () => twitch.TryConnect(), out _);
-            suspendTwitch = AddButton(Row(connectionsPanel, "Suspend", 152, -112, 130, 30),
-                "Suspend", () => twitch.TrySuspend(), out _);
-            disconnectTwitch = AddButton(Row(connectionsPanel, "Disconnect", 292, -112, 130, 30),
-                "Disconnect", () => twitch.TryDisconnect(), out _);
+            connectTwitch = AddButton(Row(connectionsPanel, "Connect", 12, -148, 154, 32),
+                "Sign in with Twitch", () => twitch.TryConnect(), out connectLabel);
+            suspendTwitch = AddButton(Row(connectionsPanel, "Suspend", 176, -148, 116, 32),
+                "Cancel", () => twitch.TrySuspend(), out suspendLabel);
+            disconnectTwitch = AddButton(Row(connectionsPanel, "Disconnect", 302, -148, 120, 32),
+                "Unpair", () => twitch.TryDisconnect(), out _);
 
-            AddLabel(Row(connectionsPanel, "Channel notice", 12, -151, 410, 42),
+            AddLabel(Row(connectionsPanel, "Channel notice", 12, -189, 410, 42),
                 "Tell viewers their chat names may become crew names before enabling recruitment. !retire opts out.",
                 14, TextAnchor.MiddleLeft);
-            recruitment = AddButton(Row(connectionsPanel, "Recruitment", 12, -203, 410, 32),
+            recruitment = AddButton(Row(connectionsPanel, "Recruitment", 12, -241, 410, 32),
                 "Notice shared · Enable recruitment", ToggleRecruitment, out recruitmentLabel);
             connectionsPanel.gameObject.SetActive(false);
         }
@@ -66,7 +69,11 @@ namespace DisposablePersonnel.Mod
             var view = twitch.View;
             if (ReferenceEquals(view, twitchDrawn)) return;
             twitchDrawn = view;
+            twitchAccount.text = view.IsPaired ? "Paired: " + view.PairedAccount +
+                (view.SavedForRestart ? " · Saved" : " · Session only") : "Account: not verified";
             twitchStatus.text = view.Status;
+            connectLabel.text = view.IsPaired ? "Resume chat" : "Sign in with Twitch";
+            suspendLabel.text = view.IsPaired ? "Suspend chat" : "Cancel";
             twitchPersonnel.text = view.RegisteredPersonnel.HasValue
                 ? string.Format(CultureInfo.CurrentCulture, "{0:N0} registered personnel", view.RegisteredPersonnel.Value)
                 : "";
