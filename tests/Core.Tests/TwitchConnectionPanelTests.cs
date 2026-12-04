@@ -29,6 +29,7 @@ internal static class TwitchConnectionPanelTests
         DisabledBuild();
         ConnectRecruitSuspendAndRevoke();
         ResumeSavedPairingWithoutBrowser();
+        MissionScopeAndTacticalRecruitment();
     }
 
     private static void DisabledBuild()
@@ -71,6 +72,38 @@ internal static class TwitchConnectionPanelTests
                 !panel.View.RecruitmentEnabled && browserOpens == 0 && !profile.Http.DeviceRequested.Task.IsCompleted &&
                 profile.Http.TokenRequests == 1 && panel.CanBrowseRoster,
                 "Saved-only resume opened a browser, opted into recruitment, or failed to restore the verified scope.");
+        }
+        finally { panel.StopAsync().WaitAsync(Deadline).GetAwaiter().GetResult(); }
+    }
+
+    private static void MissionScopeAndTacticalRecruitment()
+    {
+        const string role = "clone.fixture";
+        var catalog = new ServiceRoleCatalog(new[] { Roles.Find(ServiceRole.CrewId),
+            new ServiceRole(role, "Fixture clone", ServiceBranch.Clone, true, false, true) });
+        using var profile = new Profile(catalog);
+        profile.SeedClone(role);
+        var panel = new TwitchConnectionPanel(profile.Create, _ => throw new InvalidOperationException("Unexpected browser"));
+        try
+        {
+            profile.Vault.Replace(new TwitchAccessSession(Client, Channel, AccessToken, "fixture-refresh", 3600));
+            Check(panel.TryResumeSaved(), "Saved fixture could not resume.");
+            Until(panel, () => panel.View.CanChangeRecruitment && panel.CanBrowseRoster, "Fixture registry unavailable.");
+            Check(panel.CreateMissionScope(catalog) == null && !panel.SetTacticalRecruitmentEnabled(true),
+                "Tactical scope opened before operator consent.");
+            Check(panel.SetRecruitmentEnabled(true) && panel.SetTacticalRecruitmentEnabled(true), "Tactical toggle failed.");
+            var scope = panel.CreateMissionScope(catalog);
+            Check(scope != null && scope.Active, "Verified broadcaster assignment scope unavailable.");
+            var key = new DeploymentKey("campaign", "raid");
+            var assigned = scope.Assignments.ResolveAsync(key, role, MissionEntryKind.Fresh).WaitAsync(Deadline).GetAwaiter().GetResult();
+            Check(assigned?.ViewerId == "clone-viewer" && scope.CanPresent(assigned), "Actual scope did not select the compatible clone.");
+            Check(panel.SetTacticalRecruitmentEnabled(false) && !scope.Active && !scope.CanPresent(assigned),
+                "Disabling clone naming left a visible assignment.");
+            Check(panel.SetTacticalRecruitmentEnabled(true) && !scope.Active, "Old lease was resurrected by toggling.");
+            var resumed = panel.CreateMissionScope(catalog);
+            var restored = resumed.Assignments.ResolveAsync(key, role, MissionEntryKind.Resume).WaitAsync(Deadline).GetAwaiter().GetResult();
+            Check(restored?.ViewerId == assigned.ViewerId && resumed.CanPresent(restored), "Resume lost the original assignment.");
+            Check(panel.TrySuspend() && !resumed.Active && !resumed.CanPresent(restored), "Suspension left a tactical lease active.");
         }
         finally { panel.StopAsync().WaitAsync(Deadline).GetAwaiter().GetResult(); }
     }
@@ -252,18 +285,32 @@ internal static class TwitchConnectionPanelTests
         private readonly string directory = Directory.CreateTempSubdirectory("dp-twitch-panel-").FullName;
         private readonly DateTimeOffset epoch = DateTimeOffset.UtcNow;
         private readonly TwitchApi api;
+        private readonly ServiceRoleCatalog catalog;
         internal readonly Vault Vault = new();
         internal readonly TwitchHttp Http = new();
         internal readonly TaskCompletionSource<ChatPermissions> BlockedPolicy = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TwitchPersonnelService Service;
         internal TwitchConnectionTests.Socket Socket;
 
-        internal Profile() => api = new TwitchApi(Client, Http);
+        internal Profile(ServiceRoleCatalog catalog = null)
+        { this.catalog = catalog ?? Roles; api = new TwitchApi(Client, Http); }
+
+        internal void SeedClone(string role)
+        {
+            var files = PersonnelDatabaseFiles.InApplicationData(directory, Channel, "profile");
+            using var owner = files.OpenPersonnel();
+            owner.ApplyBatch(new[] { new PersonnelEntry(Channel, "clone-viewer", "Clone Viewer", true, tacticalAllowed: true) },
+                catalog, new FirstRole());
+            Check(owner.Find("clone-viewer")?.ServiceRoleId == role, "Fixture clone role was not seeded.");
+        }
+
+        private sealed class FirstRole : Random
+        { public override int Next(int maxValue) => 0; }
 
         internal TwitchPersonnelService Create(Func<TwitchChatMetadata, ChatPermissions> policy)
         {
             Service = new TwitchPersonnelService(api, Vault, account =>
-                RegistryCoordinator.StartForProfile(PersonnelDatabaseFiles.InApplicationData(directory, account, "profile"), Roles),
+                RegistryCoordinator.StartForProfile(PersonnelDatabaseFiles.InApplicationData(directory, account, "profile"), catalog),
                 (registry, rotate, beforeRefresh) =>
                 {
                     var socket = new TwitchConnectionTests.Socket();

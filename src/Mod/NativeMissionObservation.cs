@@ -192,6 +192,18 @@ namespace DisposablePersonnel.Mod
             catch (Exception) { }
         }
 
+        // Called only after the exact native fresh-dungeon builder has returned Success.
+        internal static bool PendingFresh(State state)
+        {
+            try
+            {
+                var raid = ReadRaid(state);
+                return enabled && pending?.Entry == NativeDungeonEntry.ManualRaidLaunch && raid != null &&
+                    !(bool)stationVisit.GetValue(raid) && pending.Matches(new RaidObjects(raid, raidWorld.GetValue(raid)));
+            }
+            catch (Exception) { return false; }
+        }
+
         private static object ReadRaid(State state) => state == null ? null : readRaid?.Invoke(state, null);
 
         [Hook(ModHookType.DungeonStarted)]
@@ -218,6 +230,7 @@ namespace DisposablePersonnel.Mod
             catch (Exception) { activeRaid = default; }
             CurrentEntry = entry;
             NativeRaidMarkerTransport.DungeonStarted(entry, context?.State);
+            NativeOperativeBinding.Start(entry, context?.State, Plugin.TwitchPanel, Plugin.Roles);
             Debug.Log("[Disposable Personnel] Initialized dungeon observation " + entry + ".");
         }
     }

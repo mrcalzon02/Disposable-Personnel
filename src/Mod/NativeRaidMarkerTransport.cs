@@ -19,8 +19,9 @@ namespace DisposablePersonnel.Mod
         private const BindingFlags PublicInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly;
         private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         private static bool enabled, attempted;
-        private static FieldInfo stateField;
-        private static object success, missingDungeon;
+        private static FieldInfo stateField, builderState;
+        private static object success, missingDungeon, creationSuccess;
+        internal static bool Enabled => enabled;
         private static object campaignObject, activeRaid, activeWorld;
         private static Guid campaign;
         private static RaidIdentityMarker active;
@@ -91,6 +92,16 @@ namespace DisposablePersonnel.Mod
                     write.GetParameters()[2].Name != "applyPersistentDataPath" ||
                     read.GetParameters()[1].Name != "applyPersistentDataPath") return;
 
+                // Same-hash DungeonBuilder audit: the generation overload spawns the
+                // player and returns Success before DungeonGameMode.Run's first autosave.
+                var builder = game.GetType("MGSC.DungeonBuilder");
+                var creation = game.GetType("MGSC.DungeonCreationResult");
+                builderState = builder?.GetField("_state", PrivateInstance);
+                var create = Find(builder, "Create", creation, map);
+                if (builderState?.FieldType != typeof(State) || creation?.IsEnum != true ||
+                    !Enum.IsDefined(creation, "Success") || create == null) return;
+                creationSuccess = Enum.Parse(creation, "Success");
+
                 var harmony = new Harmony(Owner);
                 // A partial installation cannot alter anything: every callback checks enabled.
                 Patch(harmony, save, nameof(BeginSave), null, nameof(EndSave));
@@ -98,6 +109,7 @@ namespace DisposablePersonnel.Mod
                 Patch(harmony, loadDungeon, nameof(BeginDungeonLoad), null, nameof(EndDungeonLoad));
                 Patch(harmony, write, nameof(BeforeWrite), null, null);
                 Patch(harmony, read, null, nameof(AfterRead), null);
+                Patch(harmony, create, null, nameof(AfterFreshBuild), null);
                 enabled = true;
                 Log("Experimental raid marker transport enabled.");
             }
@@ -152,6 +164,35 @@ namespace DisposablePersonnel.Mod
             active = marker; activeRaid = raid; activeWorld = raid.World;
         }
 
+        internal static RaidIdentityMarker CurrentMarker(State state)
+        {
+            try { return enabled && CurrentRaid(state) ? active : null; }
+            catch (Exception) { return null; }
+        }
+
+        private static void AfterFreshBuild(object __instance, object __result, bool __runOriginal)
+        {
+            if (!enabled || !__runOriginal || !Equals(creationSuccess, __result) || loading != null || dungeon != null) return;
+            try
+            {
+                var state = (State)builderState.GetValue(__instance);
+                if (!NativeMissionObservation.PendingFresh(state)) return;
+                var player = state.Get<Creatures>()?.Player;
+                var mercenary = state.Get<Mercenaries>()?.MercenaryInRaid;
+                var raid = state.Get<RaidMetadata>();
+                var time = state.Get<SpaceTime>();
+                if (player == null || mercenary == null || !ReferenceEquals(player.Mercenary, mercenary) ||
+                    !player.CreatureData.Health.Alive || player.MutatedQuasimorph || player.ChangedMercenary ||
+                    raid == null || raid.StationVisit || raid.World == null || time == null) return;
+                if (CurrentRaid(state)) return; // duplicate construction must not change the ID
+                if (!CurrentCampaign(state)) { campaign = Guid.NewGuid(); campaignObject = time; }
+                Adopt(state, RaidIdentityMarker.CreateFresh(campaign));
+                restored = null;
+                if (CurrentRaid(state)) Log("Fresh raid marker allocated before initial save.");
+            }
+            catch (Exception) { ClearRaid(); }
+        }
+
         internal static void DungeonStarted(NativeDungeonEntry entry, State state)
         {
             if (!enabled) return;
@@ -159,12 +200,10 @@ namespace DisposablePersonnel.Mod
             {
                 if (entry == NativeDungeonEntry.ManualRaidLaunch)
                 {
-                    var time = state?.Get<SpaceTime>();
-                    if (time == null) { ClearCampaign(); return; }
-                    if (!CurrentCampaign(state)) { campaign = Guid.NewGuid(); campaignObject = time; }
-                    Adopt(state, RaidIdentityMarker.CreateFresh(campaign));
-                    restored = null;
-                    if (CurrentRaid(state)) Log("Fresh raid marker allocated.");
+                    // Never allocate late: if construction did not establish a marker,
+                    // an earlier native save cannot safely be associated with this raid.
+                    if (!CurrentRaid(state)) ClearRaid();
+                    else Log("Fresh raid marker retained at dungeon entry.");
                 }
                 else if (entry == NativeDungeonEntry.SaveLoad)
                 {

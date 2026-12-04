@@ -11,13 +11,13 @@ namespace DisposablePersonnel.Mod
         private TwitchConnectionPanel twitch;
         private TwitchConnectionView twitchDrawn;
         private RectTransform connectionsPanel;
-        private Text twitchAccount, twitchStatus, twitchPersonnel, recruitmentLabel, connectLabel, suspendLabel;
-        private Button connectTwitch, resumeSaved, suspendTwitch, disconnectTwitch, recruitment, browseTwitch;
+        private Text twitchAccount, twitchStatus, twitchPersonnel, recruitmentLabel, connectLabel, suspendLabel, tacticalLabel;
+        private Button connectTwitch, resumeSaved, suspendTwitch, disconnectTwitch, recruitment, browseTwitch, tacticalRecruitment;
 
         private void BuildConnections(TwitchConnectionPanel controller)
         {
             twitch = controller ?? throw new ArgumentNullException(nameof(controller));
-            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 362);
+            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 404);
             connectionsPanel.gameObject.AddComponent<Image>().color = BackgroundColor;
             AddLabel(Row(connectionsPanel, "Connections title", 12, -10, 296, 26),
                 "Twitch Connections", 18, TextAnchor.MiddleLeft);
@@ -42,11 +42,13 @@ namespace DisposablePersonnel.Mod
             resumeSaved = AddButton(Row(connectionsPanel, "Resume saved pairing", 12, -188, 410, 30),
                 "Resume saved pairing (no browser)", () => twitch.TryResumeSaved(), out _);
             AddLabel(Row(connectionsPanel, "Channel notice", 12, -227, 410, 42),
-                "Tell viewers their chat names may become crew names before enabling recruitment. !retire opts out.",
+                "Tell chat names may become crew or compatible clone names. !crew limits participation; !retire opts out.",
                 14, TextAnchor.MiddleLeft);
             recruitment = AddButton(Row(connectionsPanel, "Recruitment", 12, -279, 410, 32),
                 "Notice shared · Enable recruitment", ToggleRecruitment, out recruitmentLabel);
-            browseTwitch = AddButton(Row(connectionsPanel, "Twitch personnel", 12, -320, 410, 30),
+            tacticalRecruitment = AddButton(Row(connectionsPanel, "Clone recruitment", 12, -320, 410, 30),
+                "Enable clone recruitment and names", () => twitch.SetTacticalRecruitmentEnabled(!twitch.TacticalRecruitmentEnabled), out tacticalLabel);
+            browseTwitch = AddButton(Row(connectionsPanel, "Twitch personnel", 12, -361, 410, 30),
                 "Browse Twitch personnel", OpenTwitchRoster, out _);
             connectionsPanel.gameObject.SetActive(false);
         }
@@ -72,6 +74,10 @@ namespace DisposablePersonnel.Mod
         {
             var view = twitch.View;
             browseTwitch.interactable = twitch.CanBrowseRoster;
+            bool clones = NativeOperativeBinding.HasCloneRoles(roles);
+            tacticalRecruitment.interactable = clones && view.CanChangeRecruitment && view.RecruitmentEnabled;
+            tacticalLabel.text = !clones ? "Clone names unavailable in this build" : twitch.TacticalRecruitmentEnabled
+                ? "Disable clone recruitment and names" : "Enable clone recruitment and names";
             if (ReferenceEquals(view, twitchDrawn)) return;
             twitchDrawn = view;
             twitchAccount.text = view.IsPaired ? "Paired: " + view.PairedAccount +

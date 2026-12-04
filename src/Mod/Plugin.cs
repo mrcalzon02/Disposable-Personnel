@@ -18,6 +18,8 @@ namespace DisposablePersonnel.Mod
         private static TwitchConnectionPanel twitch;
         private static PersonnelDatabaseFiles databaseFiles;
         private static ServiceRoleCatalog roleCatalog;
+        internal static TwitchConnectionPanel TwitchPanel => twitch;
+        internal static ServiceRoleCatalog Roles => roleCatalog;
         private static bool hookInstalled;
         private static Func<GameSettingsScreen,bool> settingsVisible;
 
@@ -107,10 +109,7 @@ namespace DisposablePersonnel.Mod
                     string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
                         Environment.SpecialFolderOption.DoNotVerify);
                     var files = PersonnelDatabaseFiles.InApplicationData(appData, "local-offline", "default");
-                    var roles = new ServiceRoleCatalog(new[]
-                    {
-                        new ServiceRole(ServiceRole.CrewId, "Crew", ServiceBranch.Crew, true, true, false)
-                    });
+                    var roles = NativeOperativeBinding.CreateRoleCatalog();
                     string configuration = Path.Combine(appData, "DisposablePersonnel");
                     string source = Path.Combine(configuration, "offline-names.txt");
                     databaseFiles = files;

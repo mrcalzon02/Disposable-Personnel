@@ -47,6 +47,7 @@ namespace DisposablePersonnel.Presentation
     {
         private static readonly ChatPermissions NoRecruitment = new ChatPermissions(false, false, true, false);
         private static readonly ChatPermissions RecruitCrew = new ChatPermissions(true, false, true, false);
+        private static readonly ChatPermissions RecruitClones = new ChatPermissions(true, true, true, false);
         private readonly TwitchPersonnelService service;
         private readonly Action<Uri> openPrivateBrowser;
         private TwitchApi ownedApi;
@@ -57,6 +58,8 @@ namespace DisposablePersonnel.Presentation
         private BrowserRequest browserRequest;
         private TwitchConnectionView view;
         private int recruitment;
+        private long tacticalGeneration;
+        public bool TacticalRecruitmentEnabled => Volatile.Read(ref recruitment) == 2;
         private bool browserOpened, closing, savedOnly;
 
         private sealed class BrowserRequest
@@ -78,7 +81,7 @@ namespace DisposablePersonnel.Presentation
         {
             if (createService == null) return;
             this.openPrivateBrowser = openPrivateBrowser ?? throw new ArgumentNullException(nameof(openPrivateBrowser));
-            service = createService(_ => Volatile.Read(ref recruitment) == 0 ? NoRecruitment : RecruitCrew)
+            service = createService(_ => RecruitmentPermissions())
                 ?? throw new InvalidOperationException("Twitch service unavailable.");
         }
 
@@ -144,6 +147,32 @@ namespace DisposablePersonnel.Presentation
             return new RosterBrowser(files, roles, () => ScopeAvailable() ? service.Roster : null, ScopeAvailable);
         }
 
+        private ChatPermissions RecruitmentPermissions()
+        {
+            int mode = Volatile.Read(ref recruitment);
+            return mode == 2 ? RecruitClones : mode == 1 ? RecruitCrew : NoRecruitment;
+        }
+
+        private void SetRecruitmentMode(int mode)
+        {
+            if (Interlocked.Exchange(ref recruitment, mode) != mode) Interlocked.Increment(ref tacticalGeneration);
+        }
+
+        public bool SetTacticalRecruitmentEnabled(bool enabled)
+        {
+            if (!View.CanChangeRecruitment || !View.RecruitmentEnabled) return false;
+            SetRecruitmentMode(enabled ? 2 : 1);
+            return true;
+        }
+
+        public TwitchMissionScope CreateMissionScope(ServiceRoleCatalog roles)
+        {
+            if (!TacticalRecruitmentEnabled || ActiveRosterFiles == null) return null;
+            long generation = Volatile.Read(ref tacticalGeneration);
+            return service.OpenMissionScope(roles, () => TacticalRecruitmentEnabled &&
+                Volatile.Read(ref tacticalGeneration) == generation);
+        }
+
         private static bool Active(Task task) => task != null && !task.IsCompleted;
 
         private string Describe(TwitchConnectionPhase phase, bool disconnectingNow, bool suspending)
@@ -193,7 +222,7 @@ namespace DisposablePersonnel.Presentation
             browserOpened = false;
             runStop?.Dispose();
             runStop = new CancellationTokenSource();
-            Volatile.Write(ref recruitment, 0);
+            SetRecruitmentMode(0);
             running = service.RunAsync(onlySaved ? (Func<Uri, CancellationToken, Task>)null : RequestBrowser, runStop.Token);
             return true;
         }
@@ -201,7 +230,7 @@ namespace DisposablePersonnel.Presentation
         public bool TrySuspend()
         {
             if (!View.CanSuspend) return false;
-            Volatile.Write(ref recruitment, 0);
+            SetRecruitmentMode(0);
             runStop.Cancel();
             return true;
         }
@@ -209,7 +238,7 @@ namespace DisposablePersonnel.Presentation
         public bool TryDisconnect()
         {
             if (!View.CanDisconnect) return false;
-            Volatile.Write(ref recruitment, 0);
+            SetRecruitmentMode(0);
             runStop?.Cancel();
             disconnecting = service.DisconnectAsync(CancellationToken.None);
             return true;
@@ -218,7 +247,7 @@ namespace DisposablePersonnel.Presentation
         public bool SetRecruitmentEnabled(bool enabled)
         {
             if (!View.CanChangeRecruitment) return false;
-            Volatile.Write(ref recruitment, enabled ? 1 : 0);
+            SetRecruitmentMode(enabled ? 1 : 0);
             return true;
         }
 
@@ -266,7 +295,7 @@ namespace DisposablePersonnel.Presentation
         {
             if (stopping != null) return stopping;
             closing = true;
-            Volatile.Write(ref recruitment, 0);
+            SetRecruitmentMode(0);
             runStop?.Cancel();
             return stopping = FinishAsync(disconnecting ?? (Task)running);
         }

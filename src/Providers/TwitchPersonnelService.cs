@@ -55,6 +55,19 @@ namespace DisposablePersonnel.Providers
         public PersonnelReadIndex Roster => Volatile.Read(ref registry)?.ReadIndex;
         public PersonnelDatabaseFiles RosterFiles => Volatile.Read(ref registry)?.DatabaseFiles;
 
+        // Capture the actual worker, not merely its channel ID. A later sign-in or
+        // recruitment-policy generation must never resurrect an old assignment scope.
+        public TwitchMissionScope OpenMissionScope(ServiceRoleCatalog roles, Func<bool> permitted)
+        {
+            if (roles == null || permitted == null) throw new ArgumentNullException();
+            var worker = Volatile.Read(ref registry);
+            if (worker?.DatabaseFiles == null) return null;
+            bool ActiveScope() => permitted() && ReferenceEquals(worker, Volatile.Read(ref registry)) &&
+                (Phase == TwitchConnectionPhase.Connected || Phase == TwitchConnectionPhase.Reconnecting) &&
+                worker.Status.Phase == RegistryWorkerPhase.Running;
+            return ActiveScope() ? new TwitchMissionScope(worker, roles, ActiveScope) : null;
+        }
+
         public static TwitchPersonnelService ForProfile(TwitchApi api, string profileId,
             ServiceRoleCatalog roles, Func<TwitchChatMetadata, ChatPermissions> policy, Func<string, bool> moderate,
             Action<TwitchChatIntake, long> workerTick = null, Action<ChatIntakeResult> onCommand = null,
