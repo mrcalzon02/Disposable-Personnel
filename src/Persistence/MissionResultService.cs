@@ -40,6 +40,25 @@ namespace DisposablePersonnel.Persistence
             }, cancellation);
         }
 
+        // Native dispatch has captured an existing assignment and the final
+        // processor has succeeded. Preserve that exact viewer and role, even
+        // if the scene is destroyed before the asynchronous transaction runs.
+        public Task<MutationResult> RecordAssignmentAsync(DeploymentRecord assignment, MissionResult verifiedResult,
+            CancellationToken cancellation = default)
+        {
+            return Task.Run(() =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (assignment == null || assignment.Result != null || verifiedResult == null ||
+                    !File.Exists(files.OperationsPath)) return MutationResult.Rejected;
+                using (var operations = files.OpenOperations())
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    return operations.RecordResultForAssignment(assignment, verifiedResult);
+                }
+            }, cancellation);
+        }
+
         // Only independently matched native markers and a verified terminal
         // event may address the same durable assignment receipt.
         public Task<MutationResult> RecordFromMarkersAsync(MissionProgressKind progress, string sessionMarker,

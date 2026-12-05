@@ -19,6 +19,7 @@ namespace DisposablePersonnel.Mod
     {
         private State state;
         private Player player;
+        private Mercenary originalMercenary;
         private string roleId;
         private RaidIdentityMarker marker;
         private TwitchMissionScope scope;
@@ -28,7 +29,7 @@ namespace DisposablePersonnel.Mod
         private GameObject labelRoot;
         private Text label;
         private float nextConsentCheck;
-        private bool allowed;
+        private bool allowed, invalidated;
 
         private static bool Enabled => NativeRaidMarkerTransport.Enabled &&
             Environment.GetEnvironmentVariable("DISPOSABLE_PERSONNEL_OPERATIVE_ALIAS") == "1";
@@ -101,18 +102,36 @@ namespace DisposablePersonnel.Mod
             }
         }
 
-        private static bool ActualPlayer(State state, Player player, string role)
+        private static bool ActualPlayer(State state, Player player, string role, bool requireAlive = true)
         {
             return state != null && player != null && ReferenceEquals(state.Get<Creatures>()?.Player, player) &&
                 player.Mercenary != null && ReferenceEquals(player.Mercenary, state.Get<Mercenaries>()?.MercenaryInRaid) &&
-                !player.MutatedQuasimorph && !player.ChangedMercenary && player.CreatureData.Health.Alive &&
+                !player.MutatedQuasimorph && !player.ChangedMercenary && (!requireAlive || player.CreatureData.Health.Alive) &&
                 StringComparer.Ordinal.Equals(role, RoleId(player.Mercenary.ProfileId));
+        }
+
+        // Capture only the already committed assignment for this exact actor.
+        // Dead players can still produce a terminal result after their label hides.
+        internal bool TryCaptureResult(State current, out TwitchMissionScope receiptScope, out DeploymentRecord receipt)
+        {
+            receiptScope = null; receipt = null;
+            if (invalidated || stop == null || scope == null || !ReferenceEquals(state, current) ||
+                !ReferenceEquals(marker, NativeRaidMarkerTransport.CurrentMarker(current)) ||
+                !ActualPlayer(current, player, roleId, false) || !ReferenceEquals(originalMercenary, player.Mercenary)) return false;
+            var committed = assignment;
+            if (committed == null && resolving?.Status == TaskStatus.RanToCompletion) committed = resolving.Result;
+            if (committed == null || committed.Key.SaveLineageId != marker.CampaignId.ToString("N") ||
+                committed.Key.NativeMissionId != marker.RaidId.ToString("N") || committed.RoleId != roleId ||
+                !scope.CanPresent(committed)) return false;
+            receiptScope = scope; receipt = committed;
+            return true;
         }
 
         private void Initialize(State state, Player player, string role, RaidIdentityMarker marker,
             TwitchMissionScope scope, MissionEntryKind entry)
         {
-            this.state = state; this.player = player; roleId = role; this.marker = marker; this.scope = scope;
+            this.state = state; this.player = player; originalMercenary = player.Mercenary;
+            roleId = role; this.marker = marker; this.scope = scope;
             stop = new CancellationTokenSource();
             var key = new DeploymentKey(marker.CampaignId.ToString("N"), marker.RaidId.ToString("N"));
             resolving = scope.Assignments.ResolveAsync(key, role, entry, stop.Token);
@@ -124,9 +143,9 @@ namespace DisposablePersonnel.Mod
             try
             {
                 if (!scope.Active || !ReferenceEquals(marker, NativeRaidMarkerTransport.CurrentMarker(state)) ||
-                    !ActualPlayer(state, player, roleId))
+                    !ActualPlayer(state, player, roleId, false) || !ReferenceEquals(originalMercenary, player.Mercenary))
                 {
-                    Hide(); stop.Cancel(); enabled = false; return;
+                    invalidated = true; Hide(); stop.Cancel(); enabled = false; return;
                 }
                 if (resolving != null && resolving.IsCompleted)
                 {
@@ -135,6 +154,9 @@ namespace DisposablePersonnel.Mod
                     else { var ignored = completed.Exception; }
                     nextConsentCheck = 0;
                 }
+                // Keep observing the assignment task after death, but never
+                // display a dead actor's label or cancel a commit solely for death.
+                if (!player.CreatureData.Health.Alive) { Hide(); return; }
                 if (assignment == null) return;
                 if (Time.unscaledTime >= nextConsentCheck)
                 {
@@ -149,7 +171,7 @@ namespace DisposablePersonnel.Mod
                 if (labelRoot == null) return;
                 if (!labelRoot.activeSelf) labelRoot.SetActive(true);
             }
-            catch (Exception) { Hide(); stop.Cancel(); enabled = false; }
+            catch (Exception) { invalidated = true; Hide(); stop.Cancel(); enabled = false; }
         }
 
         private void BuildLabel(DungeonHudScreen hud)

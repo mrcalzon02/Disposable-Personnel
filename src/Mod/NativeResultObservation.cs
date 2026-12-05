@@ -1,21 +1,57 @@
 using System;
 using System.Reflection;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using DisposablePersonnel.Core;
+using DisposablePersonnel.Persistence;
+using DisposablePersonnel.Providers;
 using HarmonyLib;
 using MGSC;
 using Debug = UnityEngine.Debug;
 
 namespace DisposablePersonnel.Mod
 {
-    // Opt-in observation only. Capture the initial and final native reason,
-    // plus successful mission processing. Never convert these labels alone
-    // into career receipts: death/abort and save/floor routes need correlation.
+    // Capture the final dispatch before teardown and correlate it with the
+    // exact native objects and terminal processor call. Experimental writes
+    // require the same hash-pinned marker and operative adapter to be active.
     internal static class NativeResultObservation
     {
         private const BindingFlags PrivateInstance = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         private const BindingFlags PublicStatic = BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly;
         private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        private static bool installed;
-        private static FieldInfo reason, deathReason, transition;
+        private static bool installed, recordingAvailable;
+        private static FieldInfo reason, deathReason, transition, dispatchState;
+        private static PendingTerminal pending;
+
+        private sealed class PendingTerminal
+        {
+            internal readonly RaidMetadata Raid;
+            internal readonly SpaceTime Time;
+            internal readonly Mercenary Mercenary;
+            internal readonly TwitchMissionScope Scope;
+            internal readonly DeploymentRecord Assignment;
+            internal readonly string Reason, Death;
+            internal readonly bool Dead;
+            internal readonly int Turns;
+            private readonly long captured = Stopwatch.GetTimestamp();
+            internal bool Expired => Stopwatch.GetTimestamp() - captured > 300L * Stopwatch.Frequency;
+
+            internal PendingTerminal(RaidMetadata raid, SpaceTime time, Mercenary mercenary,
+                TwitchMissionScope scope, DeploymentRecord assignment, string reason, string death, bool dead)
+            {
+                Raid = raid; Time = time; Mercenary = mercenary; Scope = scope; Assignment = assignment;
+                Reason = reason; Death = death; Dead = dead; Turns = raid.TurnNumber;
+            }
+        }
+
+        private sealed class Processing
+        {
+            internal string Description;
+            internal PendingTerminal Terminal;
+            internal MissionResult Result;
+        }
+
+        internal static void ClearPending() => pending = null;
         private static readonly string[] Reasons = { "PlayerDead", "FinishReached", "LeaveStation",
             "LoadLastSave", "MoveNextLocation", "MissionFinished", "ExitToMainMenu", "GameOver" };
         private static readonly string[] ProcessorTypes = {
@@ -47,8 +83,10 @@ namespace DisposablePersonnel.Mod
             var harmony = new Harmony("mrcalzon02.disposablepersonnel.result-observation");
             bool initial = Patch(harmony, Find(game.GetType("MGSC.DungeonGameMode"), "FinishGame", data),
                 nameof(BeforeFinish), null);
-            bool final = Patch(harmony, Find(game.GetType("MGSC.GameModeStateMachine"), "DungeonFinished", data),
-                nameof(BeforeDispatch), null);
+            var machine = game.GetType("MGSC.GameModeStateMachine");
+            dispatchState = machine?.GetField("_state", PrivateInstance);
+            bool final = Patch(harmony, Find(machine, "DungeonFinished", data),
+                nameof(BeforeDispatch), null, nameof(EndDispatch));
 
             MethodInfo processor = null;
             var system = game.GetType("MGSC.MissionSystem");
@@ -70,6 +108,7 @@ namespace DisposablePersonnel.Mod
             }
 
             bool processed = Patch(harmony, processor, nameof(BeforeProcess), nameof(AfterProcess));
+            recordingAvailable = final && processed && dispatchState?.FieldType == typeof(State);
             Log("Result observation hooks installed. Finish " + initial + ", dispatch " + final +
                 ", processing " + processed + ".");
         }
@@ -80,7 +119,7 @@ namespace DisposablePersonnel.Mod
             return method?.ReturnType == typeof(void) && !method.ContainsGenericParameters ? method : null;
         }
 
-        private static bool Patch(Harmony harmony, MethodInfo original, string prefix, string postfix)
+        private static bool Patch(Harmony harmony, MethodInfo original, string prefix, string postfix, string finalizer = null)
         {
             if (original == null) return false;
             const BindingFlags callbacks = BindingFlags.NonPublic | BindingFlags.Static;
@@ -88,25 +127,84 @@ namespace DisposablePersonnel.Mod
             {
                 var owner = typeof(NativeResultObservation);
                 harmony.Patch(original, prefix: new HarmonyMethod(owner.GetMethod(prefix, callbacks)),
-                    postfix: postfix == null ? null : new HarmonyMethod(owner.GetMethod(postfix, callbacks)));
+                    postfix: postfix == null ? null : new HarmonyMethod(owner.GetMethod(postfix, callbacks)),
+                    finalizer: finalizer == null ? null : new HarmonyMethod(owner.GetMethod(finalizer, callbacks)));
                 return true;
             }
             catch (Exception) { return false; }
         }
 
         private static void BeforeFinish(object __0) => Observe("Finish", __0);
-        private static void BeforeDispatch(object __0) => Observe("Dispatch", __0);
-
-        private static void BeforeProcess(object __17, out string __state)
+        private static void BeforeDispatch(object __instance, object __0, out PendingTerminal __state)
         {
-            __state = Describe(__17);
-            if (__state != null) Log("Result Processing " + __state + ".");
+            __state = pending = null;
+            Observe("Dispatch", __0);
+            if (!recordingAvailable || !NativeRaidMarkerTransport.Enabled ||
+                Environment.GetEnvironmentVariable("DISPOSABLE_PERSONNEL_MISSION_RESULTS") != "1") return;
+            try
+            {
+                var state = (State)dispatchState.GetValue(__instance);
+                var raid = state?.Get<RaidMetadata>();
+                var time = state?.Get<SpaceTime>();
+                var merc = state?.Get<Mercenaries>()?.MercenaryInRaid;
+                var binding = state?.Get<DungeonGameMode>()?.GetComponent<NativeOperativeBinding>();
+                string outcome = EnumName(reason, __0), death = EnumName(deathReason, __0);
+                if (raid == null || raid.StationVisit || time == null || merc == null || binding == null ||
+                    NativeTerminalOutcome.Classify(outcome, death, merc.CreatureData.Health.Dead, raid.TurnNumber) == null ||
+                    !binding.TryCaptureResult(state, out var scope, out var assignment)) return;
+                __state = pending = new PendingTerminal(raid, time, merc, scope, assignment, outcome, death,
+                    merc.CreatureData.Health.Dead);
+                Log("Terminal assignment captured before native teardown.");
+            }
+            catch (Exception) { __state = pending = null; }
         }
 
-        private static void AfterProcess(string __state, bool __runOriginal)
+        private static void EndDispatch(PendingTerminal __state, bool __runOriginal, Exception __exception)
         {
-            if (__runOriginal && __state != null) Log("Result Processed " + __state + ".");
+            if ((!__runOriginal || __exception != null) && ReferenceEquals(pending, __state)) pending = null;
         }
+
+        private static void BeforeProcess(Mercenaries __3, SpaceTime __8, RaidMetadata __11, object __17, out Processing __state)
+        {
+            __state = new Processing { Description = Describe(__17) };
+            if (__state.Description != null) Log("Result Processing " + __state.Description + ".");
+            var terminal = pending;
+            pending = null; // never transfer a terminal ticket to another native processor call
+            if (terminal == null) return;
+            try
+            {
+                var merc = __3?.MercenaryInRaid;
+                string outcome = EnumName(reason, __17), death = EnumName(deathReason, __17);
+                if (terminal.Expired || !ReferenceEquals(terminal.Raid, __11) || !ReferenceEquals(terminal.Time, __8) ||
+                    !ReferenceEquals(terminal.Mercenary, merc) || merc == null || __11.StationVisit ||
+                    terminal.Reason != outcome || terminal.Death != death || terminal.Turns != __11.TurnNumber ||
+                    terminal.Dead != merc.CreatureData.Health.Dead || !terminal.Scope.CanPresent(terminal.Assignment)) return;
+                __state.Result = NativeTerminalOutcome.Classify(outcome, death, terminal.Dead, terminal.Turns);
+                if (__state.Result != null) __state.Terminal = terminal;
+            }
+            catch (Exception) { __state.Terminal = null; }
+        }
+
+        private static void AfterProcess(Processing __state, bool __runOriginal)
+        {
+            if (!__runOriginal || __state == null) return;
+            if (__state.Description != null) Log("Result Processed " + __state.Description + ".");
+            var terminal = __state.Terminal;
+            if (terminal == null || __state.Result == null) return;
+            try
+            {
+                var task = terminal.Scope.RecordTerminalAsync(terminal.Assignment, __state.Result);
+                _ = task.ContinueWith(t =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion) Log("Terminal career receipt " + t.Result + ".");
+                    else { var ignored = t.Exception; Log("Terminal career receipt unavailable."); }
+                }, TaskScheduler.Default);
+            }
+            catch (Exception) { Log("Terminal career receipt unavailable."); }
+        }
+
+        private static string EnumName(FieldInfo field, object data)
+            => data == null ? null : Enum.GetName(field.FieldType, field.GetValue(data));
 
         private static void Observe(string stage, object data)
         {

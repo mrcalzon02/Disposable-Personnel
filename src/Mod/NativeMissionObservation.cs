@@ -139,6 +139,7 @@ namespace DisposablePersonnel.Mod
 
         internal static void ResetAtMainMenu()
         {
+            NativeResultObservation.ClearPending();
             pending = null;
             activeRaid = default;
             CurrentEntry = NativeDungeonEntry.None;
@@ -210,6 +211,7 @@ namespace DisposablePersonnel.Mod
         public static void DungeonStarted(IModContext context)
         {
             if (!enabled) return;
+            NativeResultObservation.ClearPending();
             var route = pending;
             pending = null;
             activeRaid = default;

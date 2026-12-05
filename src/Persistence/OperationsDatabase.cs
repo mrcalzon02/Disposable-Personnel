@@ -246,12 +246,21 @@ namespace DisposablePersonnel.Persistence
         }
 
         public MutationResult RecordResult(DeploymentKey key, MissionResult result, string sessionId = null)
+            => RecordResultCore(key, result, sessionId, null);
+
+        // The captured assignment is rechecked in the same transaction that
+        // finalizes it. A stale or differently scoped viewer/role cannot settle it.
+        public MutationResult RecordResultForAssignment(DeploymentRecord expected, MissionResult result, string sessionId = null)
+            => expected == null ? MutationResult.Rejected : RecordResultCore(expected.Key, result, sessionId, expected);
+
+        private MutationResult RecordResultCore(DeploymentKey key, MissionResult result, string sessionId, DeploymentRecord expected)
         {
             if (!ValidKey(key) || result == null || (sessionId != null && !ValidId(sessionId))) return MutationResult.Rejected;
             return store.Transaction(() =>
             {
                 var existing = FindDeployment(key);
-                if (existing == null) return MutationResult.Rejected;
+                if (existing == null || (expected != null && (existing.ViewerId != expected.ViewerId ||
+                    existing.RoleId != expected.RoleId || existing.DisplayAlias != expected.DisplayAlias))) return MutationResult.Rejected;
                 if (existing.Result != null)
                     return SameResult(existing.Result, result) && existing.SessionId == sessionId
                         ? MutationResult.Duplicate : MutationResult.Conflict;

@@ -103,7 +103,18 @@ internal static class TwitchConnectionPanelTests
             var resumed = panel.CreateMissionScope(catalog);
             var restored = resumed.Assignments.ResolveAsync(key, role, MissionEntryKind.Resume).WaitAsync(Deadline).GetAwaiter().GetResult();
             Check(restored?.ViewerId == assigned.ViewerId && resumed.CanPresent(restored), "Resume lost the original assignment.");
-            Check(panel.TrySuspend() && !resumed.Active && !resumed.CanPresent(restored), "Suspension left a tactical lease active.");
+            var result = new MissionResult(MissionOutcome.Extracted, null, 23);
+            Check(scope.RecordTerminalAsync(assigned, result).WaitAsync(Deadline).GetAwaiter().GetResult() == MutationResult.Rejected,
+                "Invalidated tactical lease finalized a career.");
+            Check(resumed.RecordTerminalAsync(restored, result).WaitAsync(Deadline).GetAwaiter().GetResult() == MutationResult.Applied &&
+                resumed.RecordTerminalAsync(restored, result).WaitAsync(Deadline).GetAwaiter().GetResult() == MutationResult.Duplicate,
+                "Active scope did not commit exactly one terminal receipt.");
+            var totals = new MissionResultService(profile.Service.RosterFiles).ReadCareerAsync(restored.ViewerId).WaitAsync(Deadline).GetAwaiter().GetResult();
+            Check(totals.Finalized == 1 && totals.Extracted == 1 && totals.LongestKnownTurns == 23,
+                "Twitch career did not reflect the committed result.");
+            Check(panel.TrySuspend() && !resumed.Active && !resumed.CanPresent(restored) &&
+                resumed.RecordTerminalAsync(restored, result).WaitAsync(Deadline).GetAwaiter().GetResult() == MutationResult.Rejected,
+                "Suspension left a tactical lease active.");
         }
         finally { panel.StopAsync().WaitAsync(Deadline).GetAwaiter().GetResult(); }
     }
