@@ -159,7 +159,7 @@ namespace DisposablePersonnel.Core
             if (!Current(target,out slot) || !Fresh(observedAtMs,nowMs) ||
                 observedAtMs < target.VisibleSinceMs || observedAtMs <= slot.LastOffered ||
                 string.IsNullOrWhiteSpace(messageId) || messageId.Length > 128 ||
-                !SafeText(moderatedText)) return false;
+                !IsSafeText(moderatedText)) return false;
             if ((slot.Pending != null && slot.Pending.MessageId == messageId) ||
                 (slot.Delivered != null && slot.Delivered.MessageId == messageId)) return false;
             slot.LastOffered = observedAtMs;
@@ -167,7 +167,7 @@ namespace DisposablePersonnel.Core
             return true;
         }
 
-        private static bool SafeText(string text)
+        public static bool IsSafeText(string text)
         {
             if (string.IsNullOrWhiteSpace(text) || text.Length > MaximumTextLength) return false;
             string trimmed = text.TrimStart();

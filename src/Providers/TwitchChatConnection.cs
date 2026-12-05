@@ -126,6 +126,7 @@ namespace DisposablePersonnel.Providers
     {
         private static readonly Uri InitialUri=new Uri("wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30");
         private static readonly Stopwatch ProcessClock = Stopwatch.StartNew();
+        internal static long MonotonicMs() => ProcessClock.ElapsedMilliseconds;
         private readonly Func<Uri, CancellationToken, Task<WebSocket>> connect;
         private readonly Func<long> nowMs;
         private readonly Func<DateTimeOffset> utcNow;
@@ -150,7 +151,7 @@ namespace DisposablePersonnel.Providers
             Action<TwitchChatIntake,long> workerTick=null,Action<ChatIntakeResult> onCommand=null,
             Action<TwitchAccessSession> onSessionRefreshed=null, Action beforeRefresh=null)
             : this(api, intake, policy, moderate, workerTick, onCommand, Connect,
-                  () => ProcessClock.ElapsedMilliseconds, () => DateTimeOffset.UtcNow, onSessionRefreshed, beforeRefresh)
+                  MonotonicMs, () => DateTimeOffset.UtcNow, onSessionRefreshed, beforeRefresh)
         {
         }
 
@@ -281,6 +282,9 @@ namespace DisposablePersonnel.Providers
 
         private void ProcessFrame(TwitchFrame frame)
         {
+            // Apply coalesced visibility before routing a received frame, not
+            // just after dispatch (including when chat is continuously busy).
+            workerTick?.Invoke(intake, nowMs());
             switch (frame?.Metadata?.Type)
             {
                 case "notification":
@@ -456,6 +460,7 @@ namespace DisposablePersonnel.Providers
                     {
                         socket?.Socket.Dispose();
                         intake.SetEnabled(false,nowMs());
+                        workerTick?.Invoke(intake, nowMs());
                     }
                     if(failures>=6){SetPhase(TwitchConnectionPhase.Failed);return;}
                     if(failures>0)
@@ -469,7 +474,11 @@ namespace DisposablePersonnel.Providers
             catch(OperationCanceledException) when(cancellation.IsCancellationRequested)
             {SetPhase(TwitchConnectionPhase.Stopped);}
             catch(Exception){SetPhase(TwitchConnectionPhase.Failed);}
-            finally{intake.SetEnabled(false,nowMs());}
+            finally
+            {
+                intake.SetEnabled(false,nowMs());
+                workerTick?.Invoke(intake, nowMs());
+            }
         }
     }
 }

@@ -1285,7 +1285,7 @@ internal static class Program
             RosterBrowserTests.LiveSnapshotDuringImport, ReadOnlyPersonnelTests.Run, TwitchConnectionPanelTests.Run,
             MissionAssignmentStoreTests.Run, MissionAssignmentServiceTests.Run, SaveRevisionStoreTests.Run,
             MissionSaveResumeTests.Run, NativeSaveCaptureTests.Run, MissionResultServiceTests.Run,
-            RosterBrowserTests.CareerSelection, AmbiencePreviewPanelTests.Run, RaidIdentityMarkerTests.Run, NativeRaidEnvelopeTests.Run, NativeTerminalOutcomeTests.Run };
+            RosterBrowserTests.CareerSelection, AmbiencePreviewPanelTests.Run, RaidIdentityMarkerTests.Run, NativeRaidEnvelopeTests.Run, NativeTerminalOutcomeTests.Run, TwitchSpeechBridgeTests.Run };
         int failed = 0;
         foreach (var test in cases)
         {

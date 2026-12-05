@@ -109,6 +109,7 @@ namespace DisposablePersonnel.Providers
         public string ChannelId=>registry.ChannelId;
         public int MetadataCacheCount=>metadata.Count;
         public int PendingSpeech=>speech.PendingCount;
+        internal bool SpeechIntakeEnabled => enabled;
         public TwitchChatIntake(RegistryCoordinator registry,bool automaticRecruitment=true,
             bool requireSayPrefix=false,int metadataCapacity=MaximumMetadataCache)
         {

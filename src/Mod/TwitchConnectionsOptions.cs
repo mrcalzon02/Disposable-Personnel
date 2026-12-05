@@ -11,13 +11,13 @@ namespace DisposablePersonnel.Mod
         private TwitchConnectionPanel twitch;
         private TwitchConnectionView twitchDrawn;
         private RectTransform connectionsPanel;
-        private Text twitchAccount, twitchStatus, twitchPersonnel, recruitmentLabel, connectLabel, suspendLabel, tacticalLabel;
-        private Button connectTwitch, resumeSaved, suspendTwitch, disconnectTwitch, recruitment, browseTwitch, tacticalRecruitment;
+        private Text twitchAccount, twitchStatus, twitchPersonnel, recruitmentLabel, connectLabel, suspendLabel, tacticalLabel, speechLabel;
+        private Button connectTwitch, resumeSaved, suspendTwitch, disconnectTwitch, recruitment, browseTwitch, tacticalRecruitment, speechToggle;
 
         private void BuildConnections(TwitchConnectionPanel controller)
         {
             twitch = controller ?? throw new ArgumentNullException(nameof(controller));
-            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 404);
+            connectionsPanel = Corner(root, "Twitch Connections", -20, -62, 434, 445);
             connectionsPanel.gameObject.AddComponent<Image>().color = BackgroundColor;
             AddLabel(Row(connectionsPanel, "Connections title", 12, -10, 296, 26),
                 "Twitch Connections", 18, TextAnchor.MiddleLeft);
@@ -48,7 +48,9 @@ namespace DisposablePersonnel.Mod
                 "Notice shared · Enable recruitment", ToggleRecruitment, out recruitmentLabel);
             tacticalRecruitment = AddButton(Row(connectionsPanel, "Clone recruitment", 12, -320, 410, 30),
                 "Enable clone recruitment and names", () => twitch.SetTacticalRecruitmentEnabled(!twitch.TacticalRecruitmentEnabled), out tacticalLabel);
-            browseTwitch = AddButton(Row(connectionsPanel, "Twitch personnel", 12, -361, 410, 30),
+            speechToggle = AddButton(Row(connectionsPanel, "Speech bubbles", 12, -361, 410, 30),
+                "Enable visible operative chat", () => twitch.SetSpeechEnabled(!twitch.SpeechEnabled), out speechLabel);
+            browseTwitch = AddButton(Row(connectionsPanel, "Twitch personnel", 12, -402, 410, 30),
                 "Browse Twitch personnel", OpenTwitchRoster, out _);
             connectionsPanel.gameObject.SetActive(false);
         }
@@ -78,6 +80,10 @@ namespace DisposablePersonnel.Mod
             tacticalRecruitment.interactable = clones && view.CanChangeRecruitment && view.RecruitmentEnabled;
             tacticalLabel.text = !clones ? "Clone names unavailable in this build" : twitch.TacticalRecruitmentEnabled
                 ? "Disable clone recruitment and names" : "Enable clone recruitment and names";
+            bool speech = clones && NativeSpeechBubble.Enabled && twitch.SpeechSupported;
+            speechToggle.interactable = speech && twitch.TacticalRecruitmentEnabled && view.CanChangeRecruitment;
+            speechLabel.text = !speech ? "Speech bubbles unavailable in this build" : twitch.SpeechEnabled
+                ? "Disable visible operative chat" : "Enable visible operative chat";
             if (ReferenceEquals(view, twitchDrawn)) return;
             twitchDrawn = view;
             twitchAccount.text = view.IsPaired ? "Paired: " + view.PairedAccount +

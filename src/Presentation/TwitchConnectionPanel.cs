@@ -48,6 +48,8 @@ namespace DisposablePersonnel.Presentation
         private static readonly ChatPermissions NoRecruitment = new ChatPermissions(false, false, true, false);
         private static readonly ChatPermissions RecruitCrew = new ChatPermissions(true, false, true, false);
         private static readonly ChatPermissions RecruitClones = new ChatPermissions(true, true, true, false);
+        private static readonly ChatPermissions RecruitClonesSpeech = new ChatPermissions(true, true, true, true);
+        private readonly TwitchSpeechBridge speech;
         private readonly TwitchPersonnelService service;
         private readonly Action<Uri> openPrivateBrowser;
         private TwitchApi ownedApi;
@@ -57,8 +59,12 @@ namespace DisposablePersonnel.Presentation
         private Task stopping;
         private BrowserRequest browserRequest;
         private TwitchConnectionView view;
-        private int recruitment;
+        private int recruitment, speechEnabled;
         private long tacticalGeneration;
+        public bool SpeechEnabled => Volatile.Read(ref speechEnabled) != 0;
+        public bool SpeechSupported => speech != null;
+        public bool CanRenderSpeech => speech != null && SpeechEnabled && TacticalRecruitmentEnabled &&
+            service?.Phase == TwitchConnectionPhase.Connected;
         public bool TacticalRecruitmentEnabled => Volatile.Read(ref recruitment) == 2;
         private bool browserOpened, closing, savedOnly;
 
@@ -77,11 +83,12 @@ namespace DisposablePersonnel.Presentation
         }
 
         public TwitchConnectionPanel(Func<Func<TwitchChatMetadata, ChatPermissions>, TwitchPersonnelService> createService,
-            Action<Uri> openPrivateBrowser)
+            Action<Uri> openPrivateBrowser, TwitchSpeechBridge speechBridge = null)
         {
+            speech = speechBridge;
             if (createService == null) return;
             this.openPrivateBrowser = openPrivateBrowser ?? throw new ArgumentNullException(nameof(openPrivateBrowser));
-            service = createService(_ => RecruitmentPermissions())
+            service = createService(header => RecruitmentPermissions(header))
                 ?? throw new InvalidOperationException("Twitch service unavailable.");
         }
 
@@ -92,8 +99,9 @@ namespace DisposablePersonnel.Presentation
             var api = new TwitchApi(publicClientId);
             try
             {
+                var bridge = new TwitchSpeechBridge();
                 return new TwitchConnectionPanel(policy => TwitchPersonnelService.ForProfile(api, profileId, roles,
-                    policy, _ => false), openPrivateBrowser) { ownedApi = api };
+                    policy, VisibleSpeechRouter.IsSafeText, bridge.WorkerTick), openPrivateBrowser, bridge) { ownedApi = api };
             }
             catch { api.Dispose(); throw; }
         }
@@ -147,15 +155,44 @@ namespace DisposablePersonnel.Presentation
             return new RosterBrowser(files, roles, () => ScopeAvailable() ? service.Roster : null, ScopeAvailable);
         }
 
-        private ChatPermissions RecruitmentPermissions()
+        private ChatPermissions RecruitmentPermissions(TwitchChatMetadata header)
         {
             int mode = Volatile.Read(ref recruitment);
-            return mode == 2 ? RecruitClones : mode == 1 ? RecruitCrew : NoRecruitment;
+            if (mode == 2) return SpeechEnabled && speech?.Matches(header) == true ? RecruitClonesSpeech : RecruitClones;
+            return mode == 1 ? RecruitCrew : NoRecruitment;
         }
+
+        public bool SetSpeechEnabled(bool enabled)
+        {
+            if (speech == null) return false;
+            if (enabled && (!TacticalRecruitmentEnabled || !View.CanChangeRecruitment)) return false;
+            Volatile.Write(ref speechEnabled, enabled ? 1 : 0);
+            if (!enabled) speech.Clear();
+            return true;
+        }
+
+        // All three presentation calls are on the native UI thread. Only the
+        // immutable actor snapshot crosses into the provider worker.
+        public bool PublishSpeech(string owner, TwitchMissionScope scope, DeploymentRecord assignment)
+        {
+            var person = CanRenderSpeech ? scope?.PresentPerson(assignment) : null;
+            if (person == null) { speech?.Hide(owner); return false; }
+            return speech.Publish(owner, person);
+        }
+
+        public VisibleSpeechMessage ReadSpeech(string owner)
+            => CanRenderSpeech ? speech.Read(owner) : null;
+
+        public void HideSpeech(string owner) => speech?.Hide(owner);
 
         private void SetRecruitmentMode(int mode)
         {
-            if (Interlocked.Exchange(ref recruitment, mode) != mode) Interlocked.Increment(ref tacticalGeneration);
+            if (Interlocked.Exchange(ref recruitment, mode) != mode)
+            {
+                Interlocked.Increment(ref tacticalGeneration);
+                Volatile.Write(ref speechEnabled, 0);
+                speech?.Clear();
+            }
         }
 
         public bool SetTacticalRecruitmentEnabled(bool enabled)

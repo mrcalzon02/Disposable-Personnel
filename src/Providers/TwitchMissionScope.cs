@@ -35,13 +35,15 @@ namespace DisposablePersonnel.Providers
                 Task.FromResult(MutationResult.Rejected);
 
         // One indexed lookup and one bounded consent check, not a roster scan.
-        public bool CanPresent(DeploymentRecord assignment)
+        public bool CanPresent(DeploymentRecord assignment) => PresentPerson(assignment) != null;
+
+        public PersonnelEntry PresentPerson(DeploymentRecord assignment)
         {
-            if (assignment == null || assignment.Result != null || !Active) return false;
+            if (assignment == null || assignment.Result != null || !Active) return null;
             var person = worker.ReadIndex?.Find(assignment.ViewerId);
             return person != null && person.Source == PersonnelSource.Twitch &&
                 roles.CanBindTactical(person, assignment.RoleId, ServiceBranch.Clone) &&
-                worker.ParticipationFor(person.ViewerId) == ParticipationMode.Automatic && Active;
+                worker.ParticipationFor(person.ViewerId) == ParticipationMode.Automatic && Active ? person : null;
         }
     }
 }

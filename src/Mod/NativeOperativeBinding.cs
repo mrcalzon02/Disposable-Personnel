@@ -23,6 +23,10 @@ namespace DisposablePersonnel.Mod
         private string roleId;
         private RaidIdentityMarker marker;
         private TwitchMissionScope scope;
+        private TwitchConnectionPanel panel;
+        private string speechOwner;
+        private NativeSpeechBubble bubble;
+        private float nextSpeechHeartbeat;
         private Task<DeploymentRecord> resolving;
         private CancellationTokenSource stop;
         private DeploymentRecord assignment;
@@ -92,7 +96,7 @@ namespace DisposablePersonnel.Mod
                 var scope = panel.CreateMissionScope(roles);
                 if (scope == null) return;
                 binding = game.gameObject.AddComponent<NativeOperativeBinding>();
-                binding.Initialize(state, player, role, marker, scope,
+                binding.Initialize(state, player, role, marker, scope, panel,
                     entry == NativeDungeonEntry.ManualRaidLaunch ? MissionEntryKind.Fresh : MissionEntryKind.Resume);
             }
             catch (Exception)
@@ -128,8 +132,10 @@ namespace DisposablePersonnel.Mod
         }
 
         private void Initialize(State state, Player player, string role, RaidIdentityMarker marker,
-            TwitchMissionScope scope, MissionEntryKind entry)
+            TwitchMissionScope scope, TwitchConnectionPanel panel, MissionEntryKind entry)
         {
+            this.panel = panel;
+            speechOwner = Guid.NewGuid().ToString("N");
             this.state = state; this.player = player; originalMercenary = player.Mercenary;
             roleId = role; this.marker = marker; this.scope = scope;
             stop = new CancellationTokenSource();
@@ -194,11 +200,47 @@ namespace DisposablePersonnel.Mod
             Debug.Log("[Disposable Personnel] Verified operative label attached.");
         }
 
-        private void Hide() { if (labelRoot != null) labelRoot.SetActive(false); }
+        private void LateUpdate()
+        {
+            if (!NativeSpeechBubble.Enabled) return;
+            try
+            {
+                if (stop == null || invalidated || panel == null || !panel.CanRenderSpeech || assignment == null ||
+                    !allowed || !scope.Active || !ReferenceEquals(marker, NativeRaidMarkerTransport.CurrentMarker(state)) ||
+                    !ActualPlayer(state, player, roleId) || !ReferenceEquals(originalMercenary, player.Mercenary) ||
+                    !NativeSpeechBubble.TryPosition(state, player, out var point))
+                { HideSpeech(); return; }
+                if (Time.unscaledTime >= nextSpeechHeartbeat)
+                {
+                    if (!panel.PublishSpeech(speechOwner, scope, assignment)) { HideSpeech(); return; }
+                    nextSpeechHeartbeat = Time.unscaledTime + 0.1f;
+                }
+                var message = panel.ReadSpeech(speechOwner);
+                if (message == null || message.Target.ViewerId != assignment.ViewerId || !scope.CanPresent(assignment))
+                { bubble?.Hide(); return; }
+                if (bubble == null) bubble = new NativeSpeechBubble();
+                bubble.Show(message, point);
+            }
+            catch (Exception) { HideSpeech(); }
+        }
+
+        private void HideSpeech()
+        {
+            panel?.HideSpeech(speechOwner);
+            nextSpeechHeartbeat = 0;
+            bubble?.Hide();
+        }
+
+        private void Hide()
+        {
+            HideSpeech();
+            if (labelRoot != null) labelRoot.SetActive(false);
+        }
         private void OnDisable() => Hide();
         private void OnDestroy()
         {
             Hide();
+            bubble?.Dispose(); bubble = null;
             if (labelRoot != null) Destroy(labelRoot);
             if (stop == null) return;
             stop.Cancel();
